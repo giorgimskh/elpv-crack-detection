@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   test:
-    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}${{ matrix.oldest && ', oldest packages' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -22,11 +22,16 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.12", "3.14"]
+        oldest: [false]
         include:
           - os: windows-latest
             python: "3.14"
           - os: macos-latest
             python: "3.14"
+          # the oldest versions pyproject.toml allows (numpy 1.26, scipy 1.11, ...)
+          - os: ubuntu-latest
+            python: "3.10"
+            oldest: true
     steps:
       - uses: actions/checkout@v5
 
@@ -37,7 +42,14 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install the package
+        if: ${{ !matrix.oldest }}
         run: python -m pip install .
+
+      - name: Install the package with the oldest allowed dependencies
+        if: ${{ matrix.oldest }}
+        run: |
+          python -m pip install uv
+          uv pip install --system --resolution lowest-direct .
 
       - name: Numerical tests
         working-directory: code

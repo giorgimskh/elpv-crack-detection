@@ -117,7 +117,7 @@ python test_package.py     # tests of the installed package and the crack-detect
 python build_model.py      # rebuild the bundled model file after changing a parameter
 ```
 
-Both test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, and 3.14 on Windows and macOS, from a normal `pip install .` without matplotlib.
+Both test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.
 
 Every script explains itself with `--help`. Optional: `python data.py` prints dataset statistics and writes `data/elpv_samples.npz`.
 

@@ -6,6 +6,7 @@ Check one solar cell: run the pipeline, score the features, decide.
     print(result.defective, result.score)
 """
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -47,10 +48,12 @@ def read_image(path):
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"image not found: {path}")
+    with open(path, "rb") as fh:        # read ourselves, so the file is always closed again
+        data = fh.read()                # (Windows cannot delete a file that is still open)
     try:
-        img = io.imread(path)
-    except Exception as e:  # the image libraries raise many different errors
-        raise ValueError(f"cannot read {path} as an image") from e
+        img = io.imread(BytesIO(data))
+    except Exception:  # the image libraries raise many different errors
+        raise ValueError(f"cannot read {path} as an image") from None
     return to_cell_image(img)
 
 

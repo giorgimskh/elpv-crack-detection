@@ -8,10 +8,26 @@ column by column. Three fill methods are implemented and compared in E2:
 linear interpolation, the interpolating cubic spline and the smoothing spline
 (the method used is set by `fill_method` in config.py).
 """
+import inspect
+
 import numpy as np
 from scipy.interpolate import CubicSpline, make_smoothing_spline
 from scipy.ndimage import median_filter
 from scipy.signal import find_peaks
+
+try:                                    # make_smoothing_spline has `axis` only in newer SciPy
+    _AXIS_OK = "axis" in inspect.signature(make_smoothing_spline).parameters
+except (TypeError, ValueError):
+    _AXIS_OK = False
+
+
+def _smoothing_fill(support, values, hidden, lam):
+    """Smoothing spline through the known rows, evaluated at the hidden rows.
+    Every column is fitted on its own; older SciPy has no `axis`, so loop there."""
+    if _AXIS_OK:
+        return make_smoothing_spline(support, values, lam=lam, axis=0)(hidden)
+    return np.stack([make_smoothing_spline(support, values[:, j], lam=lam)(hidden)
+                     for j in range(values.shape[1])], axis=1)
 
 
 def row_profile_dip(img, smooth=31):
@@ -108,9 +124,8 @@ def fill_rows(img, rows, method="cubic", window=8, lam=10.0):
             out[s:e] = spline(hidden).astype(img.dtype)
         elif method == "smoothing":
             support = np.array(above + below)
-            spline = make_smoothing_spline(support, img[support].astype(np.float64),
-                                           lam=lam, axis=0)
-            out[s:e] = spline(hidden).astype(img.dtype)
+            filled = _smoothing_fill(support, img[support].astype(np.float64), hidden, lam)
+            out[s:e] = filled.astype(img.dtype)
         else:
             raise ValueError(f"unknown method {method!r}")
     return out
