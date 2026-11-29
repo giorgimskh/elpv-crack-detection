@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 from .busbar import bands_from_rows
-from .clustering import cluster_pixels, keep_elongated, crack_features, dark_area_fraction
+from .clustering import (cluster_pixels, keep_elongated, crack_features, dark_area_fraction,
+                         dark_pixels)
 from .pipeline import stage_mask
 from .scoring import Model
 
@@ -46,7 +47,11 @@ def read_image(path):
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"image not found: {path}")
-    return to_cell_image(io.imread(path))
+    try:
+        img = io.imread(path)
+    except Exception as e:  # the image libraries raise many different errors
+        raise ValueError(f"cannot read {path} as an image") from e
+    return to_cell_image(img)
 
 
 def analyse(raw, p):
@@ -58,6 +63,7 @@ def analyse(raw, p):
     f = crack_features(pts, cracks, mask.shape)
     f["dark_area"] = dark_area_fraction(filled, valid, p["dark_alpha"])
     return dict(params=p, raw=raw, filled=filled, valid=valid, mask=mask, bands=bands_from_rows(rows),
+                dark=dark_pixels(filled, valid, p["dark_alpha"]),
                 pts=pts, n_clusters=len(set(clusters[clusters >= 0])), cracks=cracks,
                 features={k: float(v) for k, v in f.items()})
 

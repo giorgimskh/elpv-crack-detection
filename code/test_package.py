@@ -1,5 +1,6 @@
 """
-Tests of the installable package: bundled model, Detector, image input, crack-detect.
+Tests of the installable package: bundled model, Detector, image input, batch mode,
+overlay pictures and the crack-detect command.
 
     cd code && python test_package.py           # plain Python
     cd code && python -m pytest test_package.py # also works if pytest is installed
@@ -14,7 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from elpv_crack import Detector, Model, to_cell_image
+from elpv_crack import Detector, Model, to_cell_image, find_images, check_many, write_csv
+from elpv_crack.viz import overlay_image, OK_RGB, DEFECT_RGB
 from elpv_crack.cli import main as cli_main
 from elpv_crack.params import DEFAULTS
 
@@ -33,6 +35,17 @@ _detector = Detector()
 def samples():
     z = np.load(SAMPLES)
     return [(int(i), im, str(t)) for im, t, i in zip(z["images"], z["types"], z["index"])]
+
+
+def write_samples(folder):
+    """Save the sample cells as PNG files -> {path: (index, type)}."""
+    from skimage import io as skio
+    out = {}
+    for i, im, t in samples():
+        path = Path(folder) / f"cell_{i}_{t}.png"
+        skio.imsave(path, im)
+        out[path] = (i, t)
+    return out
 
 
 def run_cli(*argv):
@@ -98,6 +111,73 @@ def test_to_cell_image_converts_colour_and_size():
     assert to_cell_image(cell) is cell          # already a cell image: unchanged
 
 
+def test_dark_pixels_match_the_dark_area_feature():
+    for _, im, t in samples()[:4]:
+        r = _detector.check(im, t)
+        a = r.stages
+        assert a["dark"].sum() / a["valid"].sum() == r.features["dark_area"]
+
+
+# ------------------------------------------------------------------ batch and overlays
+def test_batch_gives_same_scores_as_single_checks():
+    with tempfile.TemporaryDirectory() as d:
+        cells = write_samples(d)
+        mono = [f for f, (_, t) in cells.items() if t == "mono"]
+        rows = list(check_many(find_images([d]), "mono", n_jobs=2))
+    assert [r.file for r in rows] == sorted(str(f) for f in cells)       # input order kept
+    for r in rows:
+        if Path(r.file) in mono:
+            assert r.score == EXPECTED[cells[Path(r.file)][0]]
+            assert r.verdict == ("DEFECTIVE" if r.score >= r.threshold else "OK")
+
+
+def test_batch_reports_unreadable_files_and_continues():
+    with tempfile.TemporaryDirectory() as d:
+        write_samples(d)
+        (Path(d) / "broken.png").write_text("not an image")
+        rows = list(check_many(find_images([d]), "poly", n_jobs=1))
+    bad = [r for r in rows if r.verdict == "ERROR"]
+    assert len(rows) == 13 and len(bad) == 1 and "broken.png" in bad[0].file and bad[0].error
+
+
+def test_find_images_folders_files_and_recursion():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / "sub").mkdir()
+        for name in ("a.png", "b.JPG", "notes.txt", "sub/c.tif"):
+            (d / name).write_bytes(b"")
+        assert [f.name for f in find_images([d])] == ["a.png", "b.JPG"]
+        assert [f.name for f in find_images([d], recursive=True)] == ["a.png", "b.JPG", "c.tif"]
+        assert len(find_images([d, d / "a.png"])) == 2                     # no duplicates
+        try:
+            find_images([d / "missing"])
+        except FileNotFoundError:
+            return
+    raise AssertionError("expected FileNotFoundError")
+
+
+def test_csv_report_has_one_line_per_image():
+    import csv
+    with tempfile.TemporaryDirectory() as d:
+        write_samples(d)
+        rows = list(check_many(find_images([d]), "mono", n_jobs=1))
+        with open(write_csv(rows, Path(d) / "out" / "report.csv")) as fh:
+            table = list(csv.DictReader(fh))
+    assert len(table) == 12 and {r["verdict"] for r in table} <= {"OK", "DEFECTIVE"}
+    assert float(table[0]["score"]) == rows[0].score
+
+
+def test_overlay_marks_cracks_and_verdict():
+    i, im, t = samples()[1]                       # cell 15: one crack, DEFECTIVE
+    r = _detector.check(im, t)
+    pic = overlay_image(r, scale=2, frame=8)
+    assert pic.shape == (616, 616, 3) and pic.dtype == np.uint8
+    assert tuple(pic[0, 0]) == DEFECT_RGB
+    assert (pic == (230, 30, 30)).all(axis=2).sum() >= 4 * r.features["crack_area"]
+    ok = _detector.check(samples()[5][1], samples()[5][2])                # cell 1309: OK
+    assert not ok.defective and tuple(overlay_image(ok)[0, 0]) == OK_RGB
+
+
 # ------------------------------------------------------------------ command line
 def test_cli_json_output():
     i, im, t = samples()[0]
@@ -108,6 +188,23 @@ def test_cli_json_output():
         code, out, _ = run_cli(str(path), "--type", t, "--json")
     r = json.loads(out)
     assert code == 0 and r["score"] == EXPECTED[i] and r["defective"] is True
+
+
+def test_cli_batch_writes_csv_and_overlays():
+    with tempfile.TemporaryDirectory() as d:
+        write_samples(d)
+        out = Path(d) / "out"
+        code, text, _ = run_cli(d, "--type", "poly", "--csv", str(out / "r.csv"),
+                                "--overlay", str(out / "ov"), "--jobs", "2")
+        assert code == 0 and "12 image(s)" in text
+        assert (out / "r.csv").exists() and len(list((out / "ov").glob("*.png"))) == 12
+
+
+def test_cli_figure_needs_a_single_image():
+    with tempfile.TemporaryDirectory() as d:
+        write_samples(d)
+        code, _, err = run_cli(d, "--type", "mono", "--figure", str(Path(d) / "x.png"))
+    assert code == 2 and "single image" in err
 
 
 def test_cli_missing_file_is_an_error():

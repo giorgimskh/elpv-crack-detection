@@ -5,10 +5,16 @@ numerical methods: spline busbar filling, Laplacian of Gaussian, DBSCAN.
     from elpv_crack import Detector
     result = Detector().check("cell.png", "mono")
     result.defective, result.score
+
+    from elpv_crack import find_images, check_many, write_csv
+    rows = list(check_many(find_images(["photos/"]), "mono", overlay_dir="overlays"))
+    write_csv(rows, "report.csv")
 """
 __version__ = "0.1.0"
 
 from .detector import Detector, Result, read_image, to_cell_image  # noqa: E402
 from .scoring import Model  # noqa: E402
+from .batch import Row, find_images, check_many, write_csv  # noqa: E402
 
-__all__ = ["Detector", "Result", "Model", "read_image", "to_cell_image", "__version__"]
+__all__ = ["Detector", "Result", "Model", "read_image", "to_cell_image",
+           "Row", "find_images", "check_many", "write_csv", "__version__"]

@@ -95,3 +95,8 @@ def dark_area_fraction(img, valid, alpha=0.5):
     """
     vals = img[valid]
     return float(np.mean(vals < alpha * np.median(vals)))
+
+
+def dark_pixels(img, valid, alpha=0.5):
+    """Boolean mask of the pixels counted by dark_area_fraction (for pictures)."""
+    return valid & (img < alpha * np.median(img[valid]))

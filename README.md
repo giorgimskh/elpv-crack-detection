@@ -12,17 +12,26 @@ Finds cracks in solar-cell electroluminescence (EL) images with **classical nume
 
 The full write-up (8-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf).
 
-## Quick start: check your own cell image
+## Quick start: check your own cell images
 
 ```bash
 pip install .                    # from the project root; add [plot] for --figure: pip install ".[plot]"
 
-crack-detect cell.png --type mono                       # explains each step, then OK / DEFECTIVE
-crack-detect cell.png --type poly --figure stages.png   # also save a picture of the stages
+# one image: every step is explained, then OK / DEFECTIVE
+crack-detect cell.png --type mono
+crack-detect cell.png --type poly --figure stages.png   # also save a picture of all stages
 crack-detect cell.png --type mono --json                # machine-readable result
+
+# many images: a folder (add --recursive for subfolders) or several files
+crack-detect photos/ --type mono --csv report.csv --overlay overlays/
 ```
 
-The image should show **one cell** (it is resized to 300x300 grey values); `--type` is `mono` or `poly`. The ELPV dataset is **not** needed: the package ships a small model file (`src/elpv_crack/model.json`) with the features of the healthy training cells and the decision threshold. `python -m elpv_crack ...` works too.
+Each image should show **one cell** (it is resized to 300x300 grey values); `--type` (`mono` or `poly`) applies to all images.
+
+With several images, `crack-detect` checks them in parallel (`--jobs N` to limit the cores) and prints one line per image (verdict, score, file) and a summary. A file that cannot be read is reported as `ERROR` and the others are still checked (exit code 2 if any image failed, 0 otherwise).
+
+- `--csv FILE`: a spreadsheet with one row per image: verdict, score, threshold, both percentiles, number of cracks, crack length and area in pixels, dark-area fraction, overlay path, error message.
+- `--overlay FOLDER`: for each image, `<name>_overlay.png` (600x600) showing **why** the decision was made: cracks in **red**, dark (inactive) areas tinted **orange**, and a frame that is **green** for OK and **red** for DEFECTIVE. No matplotlib needed. Works for a single image too. The ELPV dataset is **not** needed: the package ships a small model file (`src/elpv_crack/model.json`) with the features of the healthy training cells and the decision threshold. `python -m elpv_crack ...` works too.
 
 From Python:
 
@@ -31,6 +40,11 @@ from elpv_crack import Detector
 
 result = Detector().check("cell.png", "mono")   # or a NumPy array
 print(result.defective, result.score, result.features)
+
+from elpv_crack import find_images, check_many, write_csv
+
+rows = list(check_many(find_images(["photos/"]), "mono", overlay_dir="overlays"))
+write_csv(rows, "report.csv")
 ```
 
 ## Folder structure
@@ -60,7 +74,8 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `pipeline.py` | per-cell pipeline and parallel driver |
 | `scoring.py` | percentile score and the model file (healthy reference cells + threshold) |
 | `detector.py` | `Detector`: reads an image, runs the pipeline, scores it, decides |
-| `viz.py` | crack overlay and the figure of all stages (optional, needs matplotlib) |
+| `batch.py` | many images: finds them, checks them in parallel, writes the CSV report |
+| `viz.py` | overlay picture (cracks + dark area + verdict frame); figure of all stages (needs matplotlib) |
 | `cli.py` | the `crack-detect` command |
 | `model.json` | the bundled model, built by `code/build_model.py` |
 
@@ -76,7 +91,7 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `build_model.py` | writes `src/elpv_crack/model.json` from the TRAIN half |
 | `detect.py` | checks one ELPV cell by index and compares with the expert label |
 | `test_numerics.py` | 16 unit tests of the numerical building blocks on synthetic data with known answers |
-| `test_package.py` | 8 tests of the package: bundled model, scores of the sample cells, image input, command line |
+| `test_package.py` | 16 tests of the package: bundled model, scores of the sample cells, image input, batch mode, CSV, overlays, command line |
 
 ## Environment
 
@@ -95,7 +110,7 @@ python run_all.py          # reproduces every figure, table and number of the re
 python run_all.py --quick  # same without the E6 sensitivity sweeps (about 1 min)
 python detect.py 385       # check one cell and explain every step (a few seconds)
 python test_numerics.py    # unit tests, e.g. stencil exact on quadratics, error O(h^2) (2 s)
-python test_package.py     # tests of the installed package and the crack-detect command (10 s)
+python test_package.py     # tests of the installed package and the crack-detect command (about 15 s)
 python build_model.py      # rebuild the bundled model file after changing a parameter
 ```
 

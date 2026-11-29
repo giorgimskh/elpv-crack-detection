@@ -1,16 +1,19 @@
 """
-The `crack-detect` command: check one solar-cell image and explain the decision.
+The `crack-detect` command.
 
-    crack-detect cell.png --type mono
+    crack-detect cell.png --type mono                     # one image, every step explained
     crack-detect cell.png --type poly --figure stages.png
-    crack-detect cell.png --type mono --json
+    crack-detect photos/ --type mono --csv report.csv --overlay overlays/   # many images
 """
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from . import __version__
+from .batch import IMAGE_SUFFIXES, find_images
 from .detector import Detector
+from .scoring import Model
 
 WIDTH = 62
 
@@ -48,56 +51,130 @@ def parse_args(argv=None):
     """Command-line options."""
     ap = argparse.ArgumentParser(
         prog="crack-detect",
-        description="Check one solar-cell electroluminescence (EL) image for cracks "
-                    "and explain each step of the decision.",
+        description="Check solar-cell electroluminescence (EL) images for cracks. "
+                    "One image: every step of the decision is explained. Several images "
+                    "or a folder: one line per image and a summary.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="examples:\n"
                "  crack-detect cell.png --type mono\n"
                "  crack-detect cell.png --type poly --figure stages.png\n"
-               "  crack-detect cell.png --type mono --json")
-    ap.add_argument("image", help="image of ONE cell (png, jpg, tif, ...); resized to 300x300")
+               "  crack-detect photos/ --type mono --csv report.csv --overlay overlays/\n"
+               "  crack-detect a.png b.png --type poly --json")
+    ap.add_argument("images", nargs="+", metavar="IMAGE_OR_FOLDER",
+                    help="image(s) of ONE cell each (png, jpg, tif, bmp), or folders of them; "
+                         "every image is resized to 300x300")
     ap.add_argument("--type", required=True, choices=["mono", "poly"],
-                    help="cell type: mono- or polycrystalline silicon")
+                    help="cell type of all images: mono- or polycrystalline silicon")
+    ap.add_argument("--csv", metavar="FILE", help="write a CSV report with one line per image")
+    ap.add_argument("--overlay", metavar="FOLDER",
+                    help="save each image with its cracks in red (frame: green = OK, red = DEFECTIVE)")
     ap.add_argument("--figure", metavar="PNG",
-                    help="also save a picture of the pipeline stages (needs matplotlib)")
-    ap.add_argument("--json", action="store_true", help="print the result as JSON only")
+                    help="single image only: save a picture of all pipeline stages (needs matplotlib)")
+    ap.add_argument("--json", action="store_true", help="print the result(s) as JSON only")
+    ap.add_argument("--recursive", action="store_true", help="also look for images in subfolders")
+    ap.add_argument("--jobs", type=int, default=-1, metavar="N",
+                    help="parallel workers for several images (default: all cores)")
     ap.add_argument("--model", metavar="FILE", help="use another model file instead of the bundled one")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return ap.parse_args(argv)
 
 
-def main(argv=None):
-    """Entry point of `crack-detect`; returns the exit code (0 = ran, 2 = error)."""
-    args = parse_args(argv)
+def error(msg):
+    """Print an error message; returns the error exit code."""
+    print(f"crack-detect: error: {msg}", file=sys.stderr)
+    return 2
+
+
+def check_single(args, path):
+    """One image: explain every step; optional overlay and stage figure."""
     try:
-        result = Detector(args.model).check(args.image, args.type)
+        result = Detector(args.model).check(path, args.type)
     except (OSError, ValueError) as e:
-        print(f"crack-detect: error: {e}", file=sys.stderr)
-        return 2
-
-    if args.json:
-        print(json.dumps(result.to_dict(), indent=2))
-    else:
-        print("=" * WIDTH)
-        print(f" Crack check: {args.image} ({args.type})")
-        print("=" * WIDTH)
-        print("\n".join(explain(result)))
-        print("-" * WIDTH)
-        print(f"RESULT    : {verdict(result)}")
-
+        return error(e)
+    extra = {}
+    if args.overlay:
+        from .batch import overlay_names
+        from .viz import save_overlay
+        extra["overlay"] = str(save_overlay(result, Path(args.overlay) / overlay_names([path])[0]))
     if args.figure:
         from .viz import save_stage_figure
+        title = (f"{path.name} ({args.type}): {'DEFECTIVE' if result.defective else 'OK'}, "
+                 f"score {result.score:.3f}")
         try:
-            out = save_stage_figure(result, args.figure,
-                                    f"{args.image} ({args.type}): "
-                                    f"{'DEFECTIVE' if result.defective else 'OK'}, "
-                                    f"score {result.score:.3f}")
+            extra["figure"] = str(save_stage_figure(result, args.figure, title))
         except ImportError as e:
-            print(f"crack-detect: error: {e}", file=sys.stderr)
-            return 2
-        if not args.json:
-            print(f"Figure    : {out}")
+            return error(e)
+
+    if args.json:
+        print(json.dumps(dict(file=str(path), **result.to_dict(), **extra), indent=2))
+        return 0
+    print("=" * WIDTH)
+    print(f" Crack check: {path} ({args.type})")
+    print("=" * WIDTH)
+    print("\n".join(explain(result)))
+    print("-" * WIDTH)
+    print(f"RESULT    : {verdict(result)}")
+    if "overlay" in extra:
+        print(f"Overlay   : {extra['overlay']}")
+    if "figure" in extra:
+        print(f"Figure    : {extra['figure']}")
     return 0
+
+
+def check_batch(args, files):
+    """Several images: one line each (in input order), a summary, optional CSV."""
+    from .batch import check_many, write_csv
+    try:
+        model = Model.load(args.model)
+    except (OSError, ValueError) as e:
+        return error(e)
+    show_progress = not args.json and sys.stderr.isatty()
+    if not args.json:
+        print(f"Checking {len(files)} image(s) as {args.type} cells ...")
+        print(f"{'verdict':10s} {'score':>6s}  file")
+    rows = []
+    for k, row in enumerate(check_many(files, args.type, model, args.overlay, args.jobs), 1):
+        rows.append(row)
+        if show_progress:
+            print("\r" + " " * 30 + "\r", end="", file=sys.stderr)
+        if not args.json:
+            score = f"{row.score:6.3f}" if row.score is not None else "     -"
+            line = f"{row.verdict:10s} {score}  {row.file}"
+            print(line + (f"   ({row.error})" if row.error else ""), flush=True)
+        if show_progress and k < len(files):
+            print(f"\r  {k}/{len(files)} done ...", end="", file=sys.stderr, flush=True)
+
+    counts = {v: sum(r.verdict == v for r in rows) for v in ("DEFECTIVE", "OK", "ERROR")}
+    if args.csv:
+        write_csv(rows, args.csv)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in rows], indent=2))
+    else:
+        print("-" * WIDTH)
+        print(f"{len(rows)} image(s): {counts['DEFECTIVE']} DEFECTIVE, {counts['OK']} OK, "
+              f"{counts['ERROR']} error(s)")
+        if args.csv:
+            print(f"Report    : {args.csv}")
+        if args.overlay:
+            print(f"Overlays  : {args.overlay}")
+    return 2 if counts["ERROR"] else 0
+
+
+def main(argv=None):
+    """Entry point of `crack-detect`; returns the exit code (0 = all images checked, 2 = error)."""
+    args = parse_args(argv)
+    try:
+        files = find_images(args.images, args.recursive)
+    except FileNotFoundError as e:
+        return error(e)
+    if not files:
+        return error("no images found (looked for " + ", ".join(sorted(IMAGE_SUFFIXES)) + ")")
+    single = len(args.images) == 1 and Path(args.images[0]).is_file()
+    if args.figure and not single:
+        return error("--figure works for a single image only")
+    if single and not args.csv:
+        return check_single(args, files[0])
+    return check_batch(args, files)
 
 
 if __name__ == "__main__":
