@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "elpv-crack"
+version = "0.1.0"
+description = "Crack detection in solar-cell electroluminescence images with classical numerical methods (spline busbar fill, LoG, DBSCAN)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "scikit-image>=0.22",
+    "joblib>=1.3",
+]
+keywords = ["solar", "photovoltaics", "electroluminescence", "crack detection", "image processing"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.7"]
+research = ["matplotlib>=3.7", "elpv-dataset>=1.0"]
+
+[project.scripts]
+crack-detect = "elpv_crack.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+elpv_crack = ["model.json"]

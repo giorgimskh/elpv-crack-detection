@@ -18,10 +18,10 @@ from scipy.ndimage import gaussian_laplace
 
 from config import FIG_DIR, TAB_DIR, SEED, SENS_SUBSET
 from data import binary_labels, stratified_subset
-from pipeline import params, run_dataset, stage_mask, find_cracks
-from busbar import row_profile_dip, detect_busbars, fill_rows, remove_busbars
-from preprocess import normalize, valid_mask
-from edges import log_response, sobel_magnitude, canny_mask
+from elpv_crack.pipeline import params, run_dataset, stage_mask, find_cracks
+from elpv_crack.busbar import row_profile_dip, detect_busbars, fill_rows, remove_busbars
+from elpv_crack.preprocess import normalize, valid_mask
+from elpv_crack.edges import log_response, sobel_magnitude, canny_mask
 from evaluate import evaluate, anomaly_scores, auc_on, bootstrap_auc_ci
 from plotstyle import plt, C, INK2, save, crack_overlay
 

@@ -8,17 +8,17 @@ Full per-cell pipeline and dataset-level driver.
       -> DBSCAN clusters = individual cracks      (clustering.py)
       -> features: n_cracks, crack_length, crack_area, dark_area
 
-stage_mask() and find_cracks() are separate so that the figures and detect.py
+stage_mask() and find_cracks() are separate so that the figures and the detector
 can show the intermediate results; process_cell() chains everything.
 """
 import numpy as np
 from joblib import Parallel, delayed
 
-from config import DEFAULTS, N_JOBS, SEED
-from preprocess import normalize, valid_mask, add_gaussian_noise
-from busbar import remove_busbars
-from edges import log_mask, sobel_mask, canny_mask
-from clustering import cluster_pixels, keep_elongated, crack_features, dark_area_fraction
+from .params import DEFAULTS, N_JOBS, SEED
+from .preprocess import normalize, valid_mask, add_gaussian_noise
+from .busbar import remove_busbars
+from .edges import log_mask, sobel_mask, canny_mask
+from .clustering import cluster_pixels, keep_elongated, crack_features, dark_area_fraction
 
 FEATURES = ["n_cracks", "crack_length", "crack_area", "dark_area"]
 

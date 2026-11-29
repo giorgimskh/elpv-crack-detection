@@ -5,8 +5,10 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+from elpv_crack.viz import COLORS, crack_overlay  # noqa: E402,F401  (re-exported)
+
 # categorical colours, always used in this order (blue, orange, aqua, yellow, magenta)
-C = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"]
+C = COLORS
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 plt.rcParams.update({
@@ -17,16 +19,6 @@ plt.rcParams.update({
     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
     "lines.linewidth": 1.6, "lines.markersize": 4, "legend.frameon": False,
 })
-
-
-def crack_overlay(img, pts, labels):
-    """RGB image: the cell dimmed, each crack in its own colour, DBSCAN noise in grey."""
-    palette = np.array([[int(c[k:k + 2], 16) / 255 for k in (1, 3, 5)] for c in C])
-    over = np.dstack([img] * 3) * 0.7
-    noise = labels < 0
-    over[pts[noise, 0], pts[noise, 1]] = [0.6, 0.6, 0.6]
-    over[pts[~noise, 0], pts[~noise, 1]] = palette[labels[~noise] % len(palette)]
-    return over
 
 
 def save(fig, path):

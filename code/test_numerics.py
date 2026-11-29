@@ -9,10 +9,10 @@ Each test checks one mathematical property that the report relies on.
 import numpy as np
 from scipy.ndimage import gaussian_laplace
 
-from preprocess import normalize, valid_mask
-from busbar import bands_from_rows, detect_busbars, fill_rows
-from edges import gaussian_kernel1d, gaussian_smooth, laplacian_5pt, log_response
-from clustering import cluster_pixels, elongation, crack_features
+from elpv_crack.preprocess import normalize, valid_mask
+from elpv_crack.busbar import bands_from_rows, detect_busbars, fill_rows
+from elpv_crack.edges import gaussian_kernel1d, gaussian_smooth, laplacian_5pt, log_response
+from elpv_crack.clustering import cluster_pixels, elongation, crack_features
 from evaluate import ecdf, youden_threshold
 
 N = 120

@@ -5,3 +5,6 @@ scikit-image==0.26.0
 matplotlib==3.11.2
 joblib==1.6.0
 elpv-dataset==1.0.0.post1
+
+# this project itself, installed in editable mode (provides the crack-detect command)
+-e .

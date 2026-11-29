@@ -19,7 +19,7 @@ import numpy as np
 
 from config import RESULTS_DIR, SEED, DEFAULTS, SENS_SUBSET
 from data import load_elpv, save_samples
-from pipeline import params
+from elpv_crack.pipeline import params
 from evaluate import train_test_masks
 import experiments as E
 
@@ -117,7 +117,6 @@ def print_header(log):
     """Project title and a one-screen summary of the pipeline."""
     log(LINE)
     log(" Crack detection in solar cells from electroluminescence images")
-    log(" Crack detection in EL solar-cell images")
     log("")
     log(" Pipeline per cell:  normalise -> remove busbars (spline fill)")
     log("   -> Laplacian of Gaussian -> threshold -> DBSCAN clusters")

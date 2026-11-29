@@ -1,7 +1,0 @@
-dtype,formula,best h,min error
-float64,forward f',1.6e-08,1.2e-09
-float64,central f',1.6e-06,2.3e-12
-float64,central f'',2.0e-04,1.3e-09
-float32,forward f',2.5e-04,1.0e-05
-float32,central f',2.5e-03,1.6e-06
-float32,central f'',3.2e-02,7.0e-06

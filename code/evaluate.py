@@ -21,10 +21,10 @@ import numpy as np
 from sklearn.metrics import roc_auc_score, roc_curve, confusion_matrix
 from sklearn.model_selection import train_test_split
 
+from elpv_crack.scoring import ecdf, SCORE_FEATURES  # noqa: F401  (re-exported)
+
 from config import SEED
 from data import binary_labels
-
-SCORE_FEATURES = ("crack_length", "dark_area")
 
 
 def train_test_masks(proba, types, seed=SEED):
@@ -37,12 +37,6 @@ def train_test_masks(proba, types, seed=SEED):
     test = np.zeros(len(proba), bool)
     train[tr], test[te] = True, True
     return train, test
-
-
-def ecdf(x, ref):
-    """Empirical CDF of `ref` evaluated at x (ties count one half)."""
-    ref = np.sort(ref)
-    return (np.searchsorted(ref, x, "left") + np.searchsorted(ref, x, "right")) / (2.0 * len(ref))
 
 
 def anomaly_scores(F, y, types, ref_mask):
