@@ -1,0 +1,346 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx,booktabs,caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr,lastpage}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+\captionsetup{font=small,labelfont=bf}
+\graphicspath{{../results/figures/}}
+\newcommand{\tab}[1]{\input{../results/tables/#1.tex}}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\cfoot{\thepage\ of \pageref{LastPage}}
+
+\title{\vspace{-1.2cm}Crack Detection in Solar Cells from Electroluminescence Images Using
+Laplacian-of-Gaussian Edge Detection, Spline Interpolation of Busbar Regions,
+and DBSCAN Clustering of Defect Pixels}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle\thispagestyle{fancy}
+\vspace{-1.0cm}
+\begin{abstract}\noindent
+We detect cracked or otherwise defective solar cells in electroluminescence (EL) images
+with classical numerical methods only. Dark busbars are located from the row-mean intensity
+profile and replaced by spline interpolation; thin dark crack lines are extracted with a
+Laplacian of Gaussian (LoG) built from a separable Gaussian convolution and the 5-point
+finite-difference stencil; DBSCAN groups crack pixels into individual cracks and rejects
+noise. On the held-out half of the ELPV benchmark (1{,}165 cells) a simple threshold on two
+features gives AUC $=0.797$ (95\,\% CI $0.77$--$0.82$), precision $0.74$ and recall $0.58$.
+We quantify the interpolation error in $L_1$, $L_2$, $L_\infty$ norms, the truncation/round-off
+trade-off of finite differences, the effect of float32 vs float64, and the sensitivity to noise,
+$\sigma$, DBSCAN parameters and distance norm.
+\end{abstract}
+
+\section{Problem and motivation}
+EL imaging drives a current through a solar module and photographs the emitted near-infrared
+light. Active silicon glows; cracks, broken fingers and electrically isolated regions stay
+dark. Micro-cracks appear during manufacturing, transport and hail, and they reduce power
+output and grow over time, so automatic inspection is an important quality-control step.
+Our goal is to (i) find crack pixels, (ii) group them into individual cracks, (iii) measure
+how damaged a cell is, and (iv) decide \emph{defective / not defective} --- with interpretable
+numerical methods whose every step can be analysed.
+
+\paragraph{Data.} The ELPV dataset~\cite{buerhop,deitsch} contains 2{,}624 grayscale
+$300\times300$ images of single cells from 44 modules (1{,}074 mono-, 1{,}550
+polycrystalline). Each cell has an expert defect probability $p\in\{0,\tfrac13,\tfrac23,1\}$
+(1{,}508 / 295 / 106 / 715 cells). Labels are per cell, not per pixel, so we validate at cell
+level: \emph{defective} $\Leftrightarrow p\ge\tfrac23$, \emph{healthy} $\Leftrightarrow p=0$;
+the uncertain $p=\tfrac13$ cells are excluded from the metrics and analysed separately.
+The 2{,}329 labelled cells are split 50/50 (stratified by label and type, seed 0) into a
+TRAIN half, used for every choice of parameter or threshold, and a TEST half used only for
+the final numbers.
+
+\section{Model and method}
+Figure~\ref{fig:pipeline} shows all stages on four cells.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{pipeline.png}
+\caption{Pipeline on two cracked mono/poly cells, a cell with an inactive (dark) region and a
+healthy cell. Column 3: LoG response (red $>0$: dark line). Column 5: DBSCAN clusters kept
+as cracks (coloured) and rejected pixels (grey).}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Preprocessing}
+Brightness differs strongly between modules, so every cell is mapped to $[0,1]$ by a robust
+percentile stretch $\tilde I=\mathrm{clip}\big((I-P_1)/(P_{99}-P_1),0,1\big)$.
+A frame of 10 pixels and the four corner triangles $d_i+d_j<45$ ($d_i,d_j$ = distance to
+the image border) are excluded: the cell edge and the black cut corners of pseudo-square mono
+cells would otherwise dominate any edge detector.
+
+\subsection{Busbar detection and spline filling}
+Busbars are 3 horizontal dark bands per cell; to a second-derivative detector they look
+exactly like cracks. Averaging along a row,
+$\bar r_i=\frac1m\sum_j \tilde I_{ij}$, keeps a horizontal band at full depth while a diagonal
+or irregular crack only darkens a few pixels of each row and averages out. With a median
+baseline $b_i$ (window 31, insensitive to narrow dips) the relative dip
+$d_i=(b_i-\bar r_i)/b_i$ has peaks at the busbars (Fig.~\ref{fig:busbar}); we keep peaks with
+$d_i>0.1$, take rows with $d_i>0.25\,d_{\text{peak}}$ and add 4 rows on each side for the
+blur halo (about 16 rows per busbar). A long, perfectly horizontal crack would fool this
+detector --- a limitation we accept.
+
+The masked rows $[s,e)$ are reconstructed \emph{column by column} from $w=8$ known rows above and
+below, $\{x_k\}$, values $y_k=\tilde I_{x_k,j}$:
+\begin{itemize}
+\item \textbf{linear:} $g(x)=(1-t)\,y_{s-1}+t\,y_{e}$, $t=\frac{x-(s-1)}{e-(s-1)}$;
+\item \textbf{cubic spline} (interpolation): piecewise cubic $g\in C^2$ with $g(x_k)=y_k$,
+not-a-knot end conditions; found by solving a tridiagonal system for the second derivatives;
+\item \textbf{smoothing spline} (approximation)~\cite{reinsch}:
+$\displaystyle g=\arg\min_g\ \sum_k\big(y_k-g(x_k)\big)^2+\lambda\int g''(x)^2\,dx$,
+a natural cubic spline that need not pass through the noisy $y_k$;
+$\lambda\to0$ gives the interpolating spline, $\lambda\to\infty$ the least-squares line.
+\end{itemize}
+$\lambda$ is chosen by hold-out validation (Sec.~\ref{sec:interp}); the smoothing spline is
+the default fill.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{busbar_example.png}
+\caption{Left: row-mean profile $\bar r_i$, median baseline $b_i$ and detected busbar bands.
+Right: the same cell after filling the bands with the three methods.}
+\label{fig:busbar}
+\end{figure}
+
+\subsection{Laplacian of Gaussian with finite differences}
+A crack is a thin dark valley, i.e.\ a local intensity minimum across the line, where the
+second derivative is \emph{positive}. Differentiating noisy data amplifies noise, so we first
+smooth with a Gaussian ($G_\sigma*\tilde I$), then apply the 5-point stencil with step $h$:
+\[
+\nabla_h^2u_{ij}=\frac{u_{i+h,j}+u_{i-h,j}+u_{i,j+h}+u_{i,j-h}-4u_{ij}}{h^2}
+=\nabla^2u+\frac{h^2}{12}\big(u_{xxxx}+u_{yyyy}\big)+O(h^4),
+\]
+which follows from the Taylor expansions of $u(x\pm h)$: the odd terms cancel, so the
+truncation error is $O(h^2)$. The response
+$R=\sigma^2\,\nabla_h^2(G_\sigma*\tilde I)$ is scale-normalised by $\sigma^2$ so that
+thresholds are comparable across $\sigma$; candidates are pixels with $R>0.035$.
+The Gaussian is separable, $G_\sigma(x,y)=g(x)g(y)$, so smoothing is two 1-D
+convolutions with a truncated kernel $|k|\le\lceil3\sigma\rceil$ (cost $O(\sigma)$ instead of
+$O(\sigma^2)$ per pixel). Both the convolution and the stencil are implemented by us in
+NumPy and run entirely in the chosen precision (float32 or float64). As baselines we use the
+Sobel gradient magnitude $|\nabla(G_\sigma*\tilde I)|$ and Canny~\cite{canny}. Gradient
+detectors fire on \emph{both} sides of a thin line (double edges), whereas LoG peaks on its
+centre line (Fig.~\ref{fig:det}).
+
+\subsection{DBSCAN clustering and features}
+The coordinates $\mathbf x_n\in\mathbb Z^2$ of candidate pixels are clustered with
+DBSCAN~\cite{dbscan}: $\mathbf x$ is a \emph{core} point if
+$|\{\mathbf y:\|\mathbf x-\mathbf y\|\le\varepsilon\}|\ge \texttt{min\_samples}$; clusters are
+chains of core points within $\varepsilon$ of each other plus their border points; all other
+points are noise. DBSCAN needs no number of clusters, finds arbitrarily shaped (curved)
+cracks and rejects isolated pixels. Defaults: $\varepsilon=3$, \texttt{min\_samples}$=8$,
+Euclidean norm $\|\cdot\|_2$ (we also test $\|\cdot\|_1$, $\|\cdot\|_\infty$). Clusters with
+fewer than 30 pixels are dropped.
+Poly cells have dark grain spots that LoG also detects. They are blobs, while cracks are
+lines, so for each cluster we take the eigenvalues $\lambda_1\ge\lambda_2$ of the covariance
+matrix of its coordinates and keep it only if the elongation $\sqrt{\lambda_1/\lambda_2}\ge6$
+($\sqrt{\lambda}$ is the spread along a principal axis; a segment of length $L$ has
+$\lambda_1=L^2/12$).
+
+Per cell we compute: number of cracks; \textbf{crack length} (pixels of the morphological
+skeleton of the cracks); crack area; and \textbf{dark area} --- the fraction of valid pixels
+darker than half the median, which captures electrically isolated regions that a line
+detector misses (third row of Fig.~\ref{fig:pipeline}).
+
+\subsection{Decision rule}
+Mono and poly cells have different texture, so raw features are not comparable. Each feature
+$x_k$ is converted to its percentile among \emph{healthy TRAIN cells of the same type},
+$s_k=\hat F_{k,\text{type}}(x_k)$, and the cell score is $s=\max(s_{\text{length}},s_{\text{dark}})$.
+Thresholding $s\ge t$ is the rule ``crack length \emph{or} dark area is unusually large''.
+$t$ maximises Youden's $J=\text{TPR}-\text{FPR}$ on TRAIN ($t=0.935$).
+
+\section{Numerical concepts and why we chose them}
+\begin{description}[leftmargin=0pt]
+\item[Numerical differentiation.] LoG is a second derivative estimated by a stencil; the step
+$h$ and smoothing $\sigma$ control the truncation error and the noise amplification (E1, E6).
+\item[Approximation of data.] Busbar filling is an interpolation problem; comparing
+interpolation (cubic spline, linear) with approximation (smoothing spline) on noisy data is
+the central question of E2.
+\item[Vector norms.] DBSCAN neighbourhoods are norm balls; reconstruction errors are reported
+in $L_1$, $L_2$, $L_\infty$, which weight average and worst-case error differently.
+\item[Floating-point arithmetic.] The Laplacian subtracts nearly equal neighbouring values
+(cancellation); E5 measures how much of float32's precision survives.
+\end{description}
+
+\section{Results}
+\subsection{Defect detection (E3)}
+Table~\ref{tab:cls} and Fig.~\ref{fig:roc} give the TEST results. The combined score is better
+than any single feature (crack length 0.752, dark area 0.741, number of cracks 0.739) because
+the two features capture different defect types. Mono cells are easier
+(AUC 0.836) than poly cells (0.759) because grain boundaries create line-like false
+responses. The threshold favours specificity (0.89) over recall (0.58). The box plot shows
+that many $p=\tfrac23$ cells score like healthy cells --- these are exactly the cases that
+the human labellers also found ambiguous --- and $23\,\%$ of the excluded $p=\tfrac13$ cells
+are flagged. The train AUC (0.780) is close to the test AUC, so the few tuned
+parameters did not overfit.
+
+\begin{table}[h]
+\centering\small\caption{Detection on the TEST half (threshold chosen on TRAIN).
+CI: percentile bootstrap, 1000 resamples.}\label{tab:cls}
+\tab{classification}
+\end{table}
+
+\begin{figure}[h]
+\centering\includegraphics[width=0.92\linewidth]{roc.png}
+\caption{Left: ROC curves of the individual percentile scores and the combined score (TEST).
+Right: combined score by ELPV label for all non-training cells; dashed: TRAIN threshold.}
+\label{fig:roc}
+\end{figure}
+
+\subsection{Busbar interpolation error (E2)}\label{sec:interp}
+The busbar rows have no ground truth, so we test on healthy cells: we hide $h$ rows whose
+true values we know (away from busbars), reconstruct them, and compute the error vector
+$\mathbf e\in\mathbb R^N$ over the hidden pixels. We report
+$\|\mathbf e\|_1/N$ (mean absolute), $\|\mathbf e\|_2/\sqrt N$ (RMS) and
+$\|\mathbf e\|_\infty$ (worst pixel), averaged over 300 cells. $\lambda$ was chosen on 100
+\emph{other} healthy cells: the validation error is U-shaped with minimum at $\lambda=10$
+(Fig.~\ref{fig:interp}, left).
+
+\begin{figure}[h]
+\centering\includegraphics[width=\linewidth]{interp_error.png}
+\caption{Left: validation error of the smoothing spline vs $\lambda$ ($h=16$).
+Right: reconstruction error vs number of hidden rows on 300 test cells. Dashed: pixel noise
+level $0.031$ (std of row differences$/\sqrt2$).}
+\label{fig:interp}
+\end{figure}
+
+\begin{table}[h]
+\centering\small\caption{Reconstruction error of hidden rows (intensity scale $[0,1]$).}
+\label{tab:interp}\tab{interp_error_compact}
+\end{table}
+
+The interpolating cubic spline is clearly the \emph{worst} method
+(Table~\ref{tab:interp}): forced through every noisy support value, it extrapolates noise into
+large oscillations inside the gap, and its $L_\infty$ error grows fastest. The smoothing spline
+removes most of this ($L_2$ at $h=16$: $0.042$ vs $0.061$). Surprisingly, linear interpolation
+between the two nearest rows is best ($0.039$): the images are blurred, so the nearest rows
+carry most of the information, while rows 8 pixels away add little. For gaps up to $h\approx
+10$ the errors of linear and smoothing spline are below the pixel noise --- we cannot do much
+better. For the detector the choice hardly matters (subset AUC 0.828 / 0.826 / 0.827 for
+cubic / linear / smoothing). We keep the smoothing spline (a $C^2$ fill, within 10\,\% of
+linear in error); linear is a valid alternative, one line in \texttt{config.py}.
+
+\subsection{Finite differences and floating point (E1, E5)}
+Fig.~\ref{fig:fd} shows the error of difference quotients for $f(x)=e^{-x^2/2}$ at $x_0=0.7$.
+The total error behaves like
+$E(h)\approx C_1h^p+C_2\,\epsilon_{\text{mach}}/h^q$ (truncation + round-off); for the central
+second difference ($p=q=2$) the optimum is $h^*\sim\epsilon_{\text{mach}}^{1/4}$.
+Measured: $h^*=2\times10^{-4}$, error $1.3\times10^{-9}$ in float64
+($\epsilon=2.2\times10^{-16}$) but $h^*=3\times10^{-2}$, error $7\times10^{-6}$ in float32
+($\epsilon=1.2\times10^{-7}$). In images $h$ is the pixel spacing ($h=1$, far right of the plot),
+so truncation dominates and round-off is irrelevant; Gaussian smoothing keeps the
+fourth derivatives in the $O(h^2)$ term small.
+
+\begin{figure}[h]
+\centering\includegraphics[width=0.78\linewidth]{fd_error.png}
+\caption{Absolute error of forward/central differences vs step $h$: truncation error
+(right, slope $p$) and round-off (left, slope $-q$).}
+\label{fig:fd}
+\end{figure}
+
+\begin{table}[h]
+\centering\small\caption{Floating-point precision of the LoG (200 cells) and its effect on detection.}
+\label{tab:prec}\tab{precision}
+\end{table}
+
+Table~\ref{tab:prec}: computing the whole LoG in float32 changes the response by at most
+$1.3\times10^{-4}$ (relative), about $1000\,\epsilon_{32}$. The reason is cancellation: the
+smoothed intensities are $O(1)$, but the Laplacian of a smooth region is $O(10^{-3})$, so
+the absolute rounding error of the inputs becomes a much larger relative error of the
+difference. Still, only 5 pixels in a million change class and the AUC is identical
+(0.8275), while float32 is $1.5\times$ faster. The difference between our stencil LoG and
+SciPy's analytic-kernel LoG (1.4\,\%) is the $O(h^2)$ discretisation error, 100 times
+larger than the float32 effect.
+
+\subsection{Detector comparison and sensitivity (E4, E6)}
+All sweeps use a fixed stratified subset of 800 cells (AUC on its 406 TEST cells; default
+AUC 0.827, bootstrap CI 0.78--0.87, so differences below $\approx0.03$ are not significant).
+With the same downstream pipeline and thresholds tuned on TRAIN, LoG reaches AUC 0.827, Canny
+0.803 and Sobel 0.780 (Fig.~\ref{fig:det}); Canny is best on mono (0.843) but worst on poly
+(0.765), where it outlines every grain.
+
+\begin{figure}[h]
+\centering\includegraphics[width=0.85\linewidth]{detectors.png}
+\caption{Detector responses on a cracked mono cell: LoG peaks on the crack centre line,
+gradient-based detectors on both flanks.}\label{fig:det}
+\end{figure}
+
+\begin{figure}[h]
+\centering\includegraphics[width=\linewidth]{sensitivity.png}
+\caption{Sensitivity of the subset TEST AUC to added Gaussian noise, LoG $\sigma$, stencil step
+$h$, and DBSCAN $(\varepsilon,\texttt{min\_samples})$.}\label{fig:sens}
+\end{figure}
+
+Fig.~\ref{fig:sens}: \textbf{Noise} up to std 0.1 (three times the native pixel noise) leaves
+the AUC unchanged (0.825): Gaussian smoothing with $\sigma=3$ reduces white-noise std by
+$1/(2\sqrt\pi\sigma)\approx0.09$; only the number of detected cracks decreases
+(1.17$\to$0.89). \textbf{$\sigma$}: small $\sigma=1.5$ responds to texture, large $\sigma=5$
+merges thin cracks with their surroundings (AUC 0.812, 0.58 cracks per cell); the plateau is
+$\sigma\in[2.5,4]$. \textbf{Step} $h=1,2,3$: AUC 0.826--0.828. \textbf{Norm}: $L_2$, $L_1$,
+$L_\infty$ give 0.827, 0.827, 0.826 --- the balls differ only slightly at $\varepsilon=3$ on a
+pixel grid. \textbf{DBSCAN}: the AUC is flat (0.81--0.83) except for small $\varepsilon$ with
+large \texttt{min\_samples} (0.785). That failure is predictable: a Euclidean ball of radius
+1.5 contains only 9 grid points and of radius 2 only 13, so with \texttt{min\_samples}$\,>\,$13
+no point can be a core point, no crack is found, and only the dark-area feature remains.
+Excluding the filled busbar rows from crack candidates reduces spurious cracks
+(1.36$\to$1.17 per cell) at equal AUC.
+
+\section{Discussion and limitations}
+A fully classical, interpretable pipeline reaches AUC 0.80 on held-out cells; deep CNNs report
+about 88\,\% accuracy on ELPV~\cite{deitsch}, so the gap is moderate given that we use no learned
+features. Main error sources: grain boundaries in poly cells, inactive regions detected only by
+their boundary, and cell-level labels that cannot tell us whether a detected crack is the one the
+expert saw (no pixel-level validation is possible). Thresholds and $\sigma$ were tuned on TRAIN,
+and E6 shows the result is stable around them.
+
+\section{AI Usage and Transparency}
+\textbf{Tools.} Claude Code (Anthropic, model Claude Opus) in an agent session on my laptop.
+\textbf{AI-assisted tasks.} From my written project plan (method, data, required analyses), the
+assistant drafted all Python modules, ran them on the data, proposed the elongation filter,
+the percentile score and the smoothing-spline comparison after looking at intermediate
+results, and drafted the README, this report and the slides.
+\textbf{Verification and changes.} Our own LoG is compared with SciPy's
+\texttt{gaussian\_laplace}; \texttt{test\_numerics.py} checks 16 building blocks against known
+answers. These include checks on equations that an AI could get wrong: the 5-point stencil is
+exact on quadratics, and its error drops by a factor of $\approx4$ when $h$ is halved, which
+confirms the $O(h^2)$ term. The splines are exact on linear and cubic data. DBSCAN separates two
+synthetic cracks, and the covariance elongation tells a line from a blob. We also checked the
+norm definitions ($\|\mathbf e\|_2/\sqrt N$ is the RMS, not the plain $L_2$ norm) and the
+ball-point counts behind the DBSCAN failure (9 and 13 grid points) by hand.
+Every parameter was tuned on TRAIN only, and all numbers come from
+\texttt{run\_all.py} (tables are \verb|\input| from its output). During development, visual
+inspection of the intermediate images revealed that the first busbar masks were too narrow
+(residual lines) and were widened; an empty-cluster crash was fixed; and the initial
+cubic-spline default was found to be the worst interpolant and was replaced.
+Reproducibility was checked by two complete runs of \texttt{run\_all.py}: \texttt{summary.json}
+and all result tables were identical apart from wall-clock timings.
+\textbf{Limitations and risks.} AI-written code may contain subtle errors that still produce
+plausible numbers; the assistant tried many settings, which risks optimistic results ---
+mitigated by the untouched TEST half. Hallucinated formulas or error bounds (e.g.\ a wrong
+truncation constant or noise-reduction factor) are possible, which is why the main ones were
+checked by the tests or by hand, as above. Literature claims (e.g.\ CNN accuracy) must be checked against
+the cited papers.
+A step-by-step log of the AI-assisted work, with the bugs found, is in the supplementary
+document \texttt{supplementary/ai\_usage\_log.md}.
+
+\paragraph{Reproducibility.} Running \texttt{python run\_all.py} regenerates every figure, table
+and
+number in this report in about 4.5 minutes on a laptop (fixed seed 0, deterministic). See
+\texttt{README.md}.
+
+\begin{thebibliography}{9}\small
+\bibitem{buerhop} C.~Buerhop-Lutz et al., ``A benchmark for visual identification of defective
+solar cells in electroluminescence imagery,'' \emph{35th EU PVSEC}, 2018.
+\bibitem{deitsch} S.~Deitsch et al., ``Automatic classification of defective photovoltaic module
+cells in electroluminescence images,'' \emph{Solar Energy} 185:455--468, 2019.
+\bibitem{reinsch} C.~H.~Reinsch, ``Smoothing by spline functions,'' \emph{Numer.\ Math.}
+10:177--183, 1967.
+\bibitem{canny} J.~Canny, ``A computational approach to edge detection,'' \emph{IEEE TPAMI}
+8(6):679--698, 1986.
+\bibitem{dbscan} M.~Ester, H.-P.~Kriegel, J.~Sander, X.~Xu, ``A density-based algorithm for
+discovering clusters in large spatial databases with noise,'' \emph{KDD}, 1996.
+\end{thebibliography}
+\end{document}

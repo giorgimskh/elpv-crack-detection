@@ -1,0 +1,135 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,booktabs}
+\graphicspath{{../results/figures/}}
+\definecolor{accent}{HTML}{2a78d6}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{structure}{fg=accent}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{2mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+
+\title{Crack Detection in Solar Cells from EL Images}
+\subtitle{LoG edge detection \texorpdfstring{$\cdot$}{,} spline interpolation of busbars \texorpdfstring{$\cdot$}{,} DBSCAN}
+\author{}
+\institute{}
+\date{2026}
+
+\begin{document}
+
+% ------------------------------------------------------------------ 1
+\begin{frame}
+\titlepage\vspace{-6mm}
+\begin{columns}[T]
+\column{0.55\textwidth}\small
+\textbf{Problem.} Electroluminescence images show cracks and dead regions of solar cells as
+dark lines/areas. Goal: find cracks automatically with \emph{classical numerical methods},
+group them, measure damage, flag defective cells.
+\column{0.4\textwidth}\small
+\textbf{Data.} ELPV: 2{,}624 cells, $300\times300$, mono + poly, defect probability
+$p\in\{0,\frac13,\frac23,1\}$. Defective: $p\ge\frac23$; 50/50 TRAIN/TEST split.
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 2
+\begin{frame}{Pipeline}
+\centering\includegraphics[width=0.6\linewidth]{pipeline.png}\\[-1mm]
+\small normalise $\to$ remove busbars (spline) $\to$ LoG $\to$ threshold $\to$ DBSCAN $\to$
+features $\to$ score
+\end{frame}
+
+% ------------------------------------------------------------------ 3
+\begin{frame}{Busbars: detection and interpolation}
+\centering\includegraphics[width=0.95\linewidth]{busbar_example.png}
+\begin{columns}[T]
+\column{0.5\textwidth}\small
+\textbf{Detect:} row mean $\bar r_i=\frac1m\sum_j I_{ij}$; dip
+$d_i=\frac{b_i-\bar r_i}{b_i}$ vs.\ median baseline $b_i$.
+Horizontal busbar $\Rightarrow$ deep dip; diagonal crack averages out.
+\column{0.5\textwidth}\small
+\textbf{Fill} each column from 8 rows above/below:\\
+linear $\;|\;$ cubic spline ($g(x_k)=y_k$, $C^2$) $\;|\;$ smoothing spline
+$\min_g\sum_k(y_k-g(x_k))^2+\lambda\!\int g''^2$
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 4
+\begin{frame}{Laplacian of Gaussian = numerical differentiation}
+\begin{columns}[T]
+\column{0.47\textwidth}\small
+Crack = dark valley $\Rightarrow$ second derivative $>0$.
+\[R=\sigma^2\,\nabla_h^2(G_\sigma*I)\]
+\[\nabla_h^2u=\frac{u_{i\pm h,j}+u_{i,j\pm h}-4u_{ij}}{h^2}\]
+\[\phantom{\nabla_h^2u}=\nabla^2u+\tfrac{h^2}{12}(u_{xxxx}+u_{yyyy})+\dots\]
+\begin{itemize}
+\item Gaussian first: differentiation amplifies noise
+\item separable: two 1-D convolutions
+\item own NumPy code in float32 / float64
+\item float32: rel.\ change $1.3\cdot10^{-4}$ (cancellation), AUC identical, $1.5\times$ faster
+\end{itemize}
+\column{0.53\textwidth}
+\includegraphics[width=\linewidth]{fd_error.png}\\
+\scriptsize total error $\approx C_1h^2+C_2\,\epsilon/h^2$, $h^*\sim\epsilon^{1/4}$:
+$2\cdot10^{-4}$ (float64) vs $3\cdot10^{-2}$ (float32)
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 5
+\begin{frame}{DBSCAN, features and decision}
+\begin{columns}[T]
+\column{0.5\textwidth}\small
+\textbf{DBSCAN} on pixel coordinates: core point if
+$|\{\mathbf y:\|\mathbf x-\mathbf y\|_2\le\varepsilon\}|\ge\texttt{min\_samples}$
+($\varepsilon=3$, 8). No cluster count needed, any shape, noise rejected.\\[2mm]
+\textbf{Line vs blob:} eigenvalues $\lambda_1\ge\lambda_2$ of the coordinate covariance;
+keep cluster if $\sqrt{\lambda_1/\lambda_2}\ge6$ (removes poly grain spots).
+\column{0.5\textwidth}\small
+\textbf{Features:} number of cracks, crack length (skeleton), crack area, dark area
+(pixels $<\frac12$ median).\\[2mm]
+\textbf{Score:} percentile among healthy TRAIN cells of the same type,
+\[s=\max(s_{\text{length}},\,s_{\text{dark}})\]
+defective if $s\ge t$, $t$ = Youden-optimal on TRAIN ($0.935$).
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 6
+\begin{frame}{Results on the held-out TEST half (1{,}165 cells)}
+\centering\includegraphics[width=0.72\linewidth]{roc.png}\\[1mm]
+\scriptsize\input{../results/tables/classification.tex}
+\end{frame}
+
+% ------------------------------------------------------------------ 7
+\begin{frame}{Error and sensitivity analysis}
+\centering\includegraphics[height=0.33\textheight]{interp_error.png}\\
+\includegraphics[height=0.33\textheight]{sensitivity.png}\\
+\scriptsize Hidden-row test: interpolating cubic spline worst, smoothing spline $\approx$ linear
+(below pixel noise for $h\le10$). AUC stable for noise $\le0.1$, $\sigma\in[2.5,4]$, $h$, norms
+$L_1/L_2/L_\infty$; fails only when \texttt{min\_samples} $>$ points in the $\varepsilon$-ball.
+LoG 0.83 $>$ Canny 0.80 $>$ Sobel 0.78.
+\end{frame}
+
+% ------------------------------------------------------------------ 8
+\begin{frame}{AI Usage and Transparency}
+\small
+\begin{itemize}
+\item \textbf{Tool:} Claude Code (Anthropic, Claude Opus), agent session on my laptop.
+\item \textbf{AI-assisted:} code drafts for all modules, running the experiments, proposals
+(elongation filter, percentile score, smoothing spline), drafts of README, report, slides.
+\item \textbf{How I checked / changed it:} own LoG vs SciPy \texttt{gaussian\_laplace};
+16 unit tests with known answers (stencil exact on quadratics, error ratio $\approx4$ when $h$
+is halved $\Rightarrow O(h^2)$, splines exact on polynomials);
+parameters tuned on TRAIN only, TEST untouched; visual inspection of every stage (busbar masks
+widened, cubic default replaced); two full re-runs give identical results.
+\item \textbf{Limitations / risks:} AI code can be subtly wrong yet plausible; many tried
+settings $\Rightarrow$ optimism risk (mitigated by TEST half); hallucinated formulas or error
+bounds (checked by tests and by hand); literature claims must be verified.
+\item \textbf{Full log:} \texttt{supplementary/ai\_usage\_log.md}
+\end{itemize}
+\vspace{2mm}
+\textbf{Conclusion.} Classical pipeline: AUC 0.80 (mono 0.84, poly 0.76), interpretable, robust
+to noise and precision; main errors from poly grain boundaries and ambiguous labels.
+\end{frame}
+
+\end{document}

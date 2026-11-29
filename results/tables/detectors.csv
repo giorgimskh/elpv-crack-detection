@@ -1,0 +1,4 @@
+detector,threshold (TRAIN),AUC,AUC mono,AUC poly
+log,log_thr=0.035,0.827,0.833,0.821
+sobel,sobel_thr=0.03,0.780,0.763,0.786
+canny,"canny_low=0.016, canny_high=0.04",0.803,0.843,0.765
