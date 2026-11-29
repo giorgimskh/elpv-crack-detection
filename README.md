@@ -1,5 +1,7 @@
 # Crack Detection in Solar Cells from Electroluminescence Images
 
+[![tests](https://github.com/giorgimskh/elpv-crack-detection/actions/workflows/tests.yml/badge.svg)](https://github.com/giorgimskh/elpv-crack-detection/actions/workflows/tests.yml)
+
 Finds cracks in solar-cell electroluminescence (EL) images with **classical numerical methods only** (no deep learning) and flags defective cells. Evaluated on the public [ELPV dataset](https://github.com/zae-bayern/elpv-dataset) (2,624 cells).
 
 **How it works**
@@ -51,6 +53,7 @@ write_csv(rows, "report.csv")
 
 ```
 README.md, LICENSE   this file, license
+.github/workflows/   automatic tests on GitHub (tests.yml)
 pyproject.toml       package definition (pip install .) and the crack-detect command
 requirements.txt     pinned Python packages for reproducing the report
 src/elpv_crack/      the installable package: the method itself (see table below)
@@ -113,6 +116,8 @@ python test_numerics.py    # unit tests, e.g. stencil exact on quadratics, error
 python test_package.py     # tests of the installed package and the crack-detect command (about 15 s)
 python build_model.py      # rebuild the bundled model file after changing a parameter
 ```
+
+Both test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, and 3.14 on Windows and macOS, from a normal `pip install .` without matplotlib.
 
 Every script explains itself with `--help`. Optional: `python data.py` prints dataset statistics and writes `data/elpv_samples.npz`.
 
