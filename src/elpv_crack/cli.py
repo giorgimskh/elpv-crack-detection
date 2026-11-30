@@ -18,12 +18,24 @@ from .scoring import Model
 WIDTH = 62
 
 
+MEASURE_TEXT = {        # how each measurement of the logistic rule is shown
+    "dark_area_high": ("dim area (< 80 % of median)", lambda v: f"{100 * v:.1f} %"),
+    "dark_area_low": ("dead area (< 30 % of median)", lambda v: f"{100 * v:.1f} %"),
+    "line_fine": ("fine line response", lambda v: f"{100 * v:.2f} % of pixels"),
+    "line_coarse": ("wide dark bands", lambda v: f"{100 * v:.2f} % of pixels"),
+    "crack_area": ("crack area", lambda v: f"{v:.0f} px"),
+    "candidate_pixels": ("candidate pixels", lambda v: f"{v:.0f} px"),
+}
+
+
 def explain(result):
     """One line per pipeline step, with its parameters and intermediate result."""
     a, p, f, pct = result.stages, result.stages["params"], result.features, result.percentiles
     fill = "interpolation" if p["fill_method"] == "linear" else "spline"
     bands = ", ".join(f"{s}-{e - 1}" for s, e in a["bands"]) or "-"
-    return [
+    ref = (f"{result.n_healthy} healthy {result.cell_type} cells"
+           + (" from your camera (calibrated)" if result.calibrated else " of the ELPV reference"))
+    lines = [
         f"Step 1    : normalised to [0, 1] (percentiles {p['norm_lo']:g}-{p['norm_hi']:g})",
         f"Step 2    : {len(a['bands'])} busbar band(s) found in rows {bands}; "
         f"filled by {p['fill_method']} {fill}",
@@ -34,12 +46,31 @@ def explain(result):
         f"(elongation >= {p['min_elongation']:g}) kept as cracks",
         f"Step 5    : features  crack length = {f['crack_length']:.0f} px, "
         f"dark area = {100 * f['dark_area']:.1f} % of the cell",
-        f"Step 6    : percentile among {result.n_healthy} healthy reference {result.cell_type} cells "
-        "(100 = above all of them, ties count half):",
-        f"              crack length percentile = {100 * pct['crack_length']:.1f}",
-        f"              dark area    percentile = {100 * pct['dark_area']:.1f}",
-        f"            score = max of the two = {result.score:.3f}   (threshold: {result.threshold:.3f})",
     ]
+    if result.method == "percentile":
+        lines += [
+            f"Step 6    : percentile among {ref} (100 = above all of them, ties count half):",
+            f"              crack length percentile = {100 * pct['crack_length']:.1f}",
+            f"              dark area    percentile = {100 * pct['dark_area']:.1f}",
+            f"            score = max of the two = {result.score:.3f}   "
+            f"(threshold: {result.threshold:.3f})",
+        ]
+        return lines
+    c = result.contributions
+    lines.append("Step 6    : logistic rule; what each measurement adds to the evidence "
+                 "(+ = towards defective):")
+    for k in sorted((k for k in c if k in MEASURE_TEXT), key=lambda k: -abs(c[k])):
+        name, fmt = MEASURE_TEXT[k]
+        lines.append(f"              {name:30s} {fmt(f[k]):>16s}   {c[k]:+6.2f}")
+    base = result.stages.get("intercept", 0.0) + c.get("cell type", 0.0)
+    lines.append(f"              {'starting point for a ' + result.cell_type + ' cell':30s} "
+                 f"{'':>16s}   {base:+6.2f}")
+    lines.append(f"              {'total (log-odds)':30s} {'':>16s}   {base + sum(c[k] for k in c if k != 'cell type'):+6.2f}")
+    if result.calibrated:
+        lines.append(f"            (values first mapped to the ELPV scale via {ref})")
+    lines.append(f"            probability of a defect = {result.score:.3f}   "
+                 f"(threshold: {result.threshold:.3f})")
+    return lines
 
 
 def verdict(result):
@@ -74,7 +105,11 @@ def parse_args(argv=None):
     ap.add_argument("--recursive", action="store_true", help="also look for images in subfolders")
     ap.add_argument("--jobs", type=int, default=-1, metavar="N",
                     help="parallel workers for several images (default: all cores)")
-    ap.add_argument("--model", metavar="FILE", help="use another model file instead of the bundled one")
+    ap.add_argument("--model", metavar="FILE",
+                    help="use another model file, e.g. one made by crack-calibrate")
+    ap.add_argument("--method", choices=["logistic", "percentile"],
+                    help="decision rule: logistic (default, more accurate) or percentile "
+                         "(the simpler rule of the report)")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return ap.parse_args(argv)
 
@@ -88,7 +123,7 @@ def error(msg):
 def check_single(args, path):
     """One image: explain every step; optional overlay and stage figure."""
     try:
-        result = Detector(args.model).check(path, args.type)
+        result = Detector(args.model, args.method).check(path, args.type)
     except (OSError, ValueError) as e:
         return error(e)
     extra = {}
@@ -126,6 +161,8 @@ def check_batch(args, files):
     from .batch import check_many, write_csv
     try:
         model = Model.load(args.model)
+        if args.method:
+            model = model.using(args.method)
     except (OSError, ValueError) as e:
         return error(e)
     show_progress = not args.json and sys.stderr.isatty()

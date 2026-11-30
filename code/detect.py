@@ -6,8 +6,9 @@ Check ONE cell of the ELPV dataset and compare the decision with the expert labe
     python detect.py --image my_cell.png --type mono
 
 This uses the installed package (the same code as the `crack-detect` command)
-with its bundled model: the healthy TRAIN cells and the threshold of
-experiment E3. For an ELPV cell it also prints the expert label and whether
+with its bundled model (fitted on the TRAIN half). By default the logistic
+rule decides; --method percentile gives the rule of experiment E3 in the
+report. For an ELPV cell it also prints the expert label and whether
 the cell was in the TRAIN half. A figure of all stages is saved to detect_output/.
 """
 import argparse
@@ -36,6 +37,8 @@ def parse_args():
     ap.add_argument("--image", help="path to your own cell image instead of an ELPV index")
     ap.add_argument("--type", choices=["mono", "poly"],
                     help="module type of --image (needed to compare with the right healthy cells)")
+    ap.add_argument("--method", choices=["logistic", "percentile"],
+                    help="decision rule (default logistic; percentile = experiment E3 of the report)")
     ap.add_argument("--no-figure", action="store_true", help="do not save the stage figure")
     args = ap.parse_args()
     if (args.cell is None) == (args.image is None):
@@ -54,7 +57,7 @@ def print_expert(i, label, defective, in_train):
         print(f"Expert    : {'defective' if truth else 'healthy'} -> our decision is "
               f"{'correct' if truth == defective else 'WRONG'}")
     if in_train:
-        print("Note      : this cell is in the TRAIN half (it helped choose the threshold);"
+        print("Note      : this cell is in the TRAIN half (it was used to fit the model);"
               " TEST cells give a fair check.")
 
 
@@ -77,7 +80,7 @@ def main():
         print(f"Input     : ELPV {name}, {cell_type}-crystalline, "
               f"expert defect probability p = {proba[i]:.2f}")
 
-    result = Detector().check(image, cell_type)
+    result = Detector(method=args.method).check(image, cell_type)
     print("\n".join(explain(result)))
     print("-" * WIDTH)
     print(f"RESULT    : {verdict(result)}")

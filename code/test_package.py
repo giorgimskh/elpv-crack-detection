@@ -22,14 +22,27 @@ from elpv_crack.params import DEFAULTS
 
 SAMPLES = Path(__file__).resolve().parents[1] / "data" / "elpv_samples.npz"
 
-# score of each sample cell with the bundled model (regression values; they match
-# the scores of experiment E3 in run_all.py exactly)
+# score of each sample cell with the percentile rule of the bundled model
+# (regression values; they match the scores of experiment E3 in run_all.py exactly)
 EXPECTED = {6: 1.0, 15: 0.9387755102040817, 26: 1.0, 835: 0.8869565217391304,
             882: 0.991304347826087, 1309: 0.39965986394557823, 1474: 0.8469387755102041,
             1646: 1.0, 1871: 0.9934782608695653, 2093: 0.28695652173913044,
             2146: 0.9013605442176871, 2497: 0.6652173913043479}
 
+# score of each sample cell with the logistic rule (the default); compared to 1e-9
+# because exp() and sums may differ in the last bit between numpy builds
+EXPECTED_LOGISTIC = {6: 0.9657237316777169, 15: 0.8498035986444387, 26: 0.980821866167409,
+                     835: 0.7038982198747641, 882: 0.8701031002740007, 1309: 0.11311771892331501,
+                     1474: 0.24606754890026317, 1646: 0.993302890859214,
+                     1871: 0.18928940603250158, 2093: 0.11910330195018887,
+                     2146: 0.30683677465146614, 2497: 0.13158584469800438}
+
 _detector = Detector()
+_percentile = Detector(method="percentile")
+
+
+def close(a, b):
+    return abs(a - b) < 1e-9
 
 
 def samples():
@@ -59,9 +72,11 @@ def run_cli(*argv):
 # ------------------------------------------------------------------ model
 def test_bundled_model_matches_training_setup():
     m = _detector.model
-    assert m.params == DEFAULTS
-    assert abs(m.threshold - 0.935374149659864) < 1e-15
+    assert m.params == DEFAULTS and m.method == "logistic"
+    assert abs(m.rules["percentile"]["threshold"] - 0.935374149659864) < 1e-15
+    assert abs(m.threshold - 0.4676989335521233) < 1e-12
     assert (m.n_healthy("mono"), m.n_healthy("poly")) == (294, 460)
+    assert not m.calibrated("mono") and not m.calibrated("poly")
 
 
 def test_model_save_load_roundtrip_is_exact():
@@ -69,7 +84,7 @@ def test_model_save_load_roundtrip_is_exact():
     with tempfile.TemporaryDirectory() as d:
         m.save(Path(d) / "m.json")
         m2 = Model.load(Path(d) / "m.json")
-    assert m2.threshold == m.threshold and m2.params == m.params
+    assert m2.threshold == m.threshold and m2.params == m.params and m2.rules == m.rules
     for t in m.reference:
         for k in m.reference[t]:
             assert np.array_equal(m2.reference[t][k], m.reference[t][k])
@@ -87,9 +102,34 @@ def test_unknown_cell_type_is_rejected():
 # ------------------------------------------------------------------ detector
 def test_sample_scores_are_unchanged():
     for i, im, t in samples():
-        r = _detector.check(im, t)
+        r = _percentile.check(im, t)
         assert r.score == EXPECTED[i], (i, r.score)
         assert r.defective == (r.score >= r.threshold)
+        r = _detector.check(im, t)
+        assert close(r.score, EXPECTED_LOGISTIC[i]), (i, r.score)
+        assert r.defective == (r.score >= r.threshold)
+
+
+def test_logistic_contributions_add_up_to_the_score():
+    i, im, t = samples()[3]
+    r = _detector.check(im, t)
+    r_ = _detector.model.rules["logistic"]
+    logit = r_["intercept"] + sum(r.contributions.values())
+    assert close(1 / (1 + np.exp(-logit)), r.score)
+    assert set(r.contributions) == set(r_["features"]) | {"cell type"}
+
+
+def test_old_format_1_model_still_loads():
+    m = _detector.model
+    old = dict(format=1, description="", params=m.params,
+               threshold=m.rules["percentile"]["threshold"],
+               reference={t: {k: m.reference[t][k].tolist() for k in ("crack_length", "dark_area")}
+                          for t in m.reference})
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "old.json").write_text(json.dumps(old))
+        m1 = Model.load(Path(d) / "old.json")
+    i, im, t = samples()[0]
+    assert m1.method == "percentile" and Detector(m1).check(im, t).score == EXPECTED[i]
 
 
 def test_image_file_gives_same_result_as_array():
@@ -99,7 +139,7 @@ def test_image_file_gives_same_result_as_array():
         path = Path(d) / "cell.png"
         skio.imsave(path, im)
         assert _detector.check(path, t).score == _detector.check(im, t).score
-        assert _detector.check(str(path), t).score == EXPECTED[i]
+        assert _percentile.check(str(path), t).score == EXPECTED[i]
 
 
 def test_to_cell_image_converts_colour_and_size():
@@ -127,7 +167,7 @@ def test_batch_gives_same_scores_as_single_checks():
     assert [r.file for r in rows] == sorted(str(f) for f in cells)       # input order kept
     for r in rows:
         if Path(r.file) in mono:
-            assert r.score == EXPECTED[cells[Path(r.file)][0]]
+            assert close(r.score, EXPECTED_LOGISTIC[cells[Path(r.file)][0]])
             assert r.verdict == ("DEFECTIVE" if r.score >= r.threshold else "OK")
 
 
@@ -187,7 +227,8 @@ def test_cli_json_output():
         skio.imsave(path, im)
         code, out, _ = run_cli(str(path), "--type", t, "--json")
     r = json.loads(out)
-    assert code == 0 and r["score"] == EXPECTED[i] and r["defective"] is True
+    assert code == 0 and close(r["score"], EXPECTED_LOGISTIC[i]) and r["defective"] is True
+    assert r["method"] == "logistic" and "contributions" in r
 
 
 def test_cli_batch_writes_csv_and_overlays():

@@ -12,7 +12,16 @@ Finds cracks in solar-cell electroluminescence (EL) images with **classical nume
 
 **Result on the held-out test half (1,165 cells):** AUC = 0.797 (95% CI 0.77–0.82), accuracy 0.782.
 
-The full write-up (8-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf).
+The full write-up (8-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf). It describes this percentile rule.
+
+**Improved rule (the package default, added after the report).** Six measurements of the same pipeline (dim area, dead area, fine and coarse line response, crack area, candidate pixels) are combined by logistic regression. Everything was chosen and fitted on the TRAIN half only (`code/select_features.py`, `code/build_model.py`); on the same held-out test cells:
+
+| rule | AUC (95% CI) | accuracy | defects found | healthy passed | mono AUC | poly AUC |
+|---|---|---|---|---|---|---|
+| percentile (report) | 0.797 (0.77–0.82) | 0.782 | 58.4 % | 89.0 % | 0.836 | 0.759 |
+| **logistic (default)** | **0.854** (0.83–0.88) | **0.791** | **63.5 %** | 87.5 % | **0.875** | **0.836** |
+
+The AUC gain is +0.057 (paired bootstrap 95% CI +0.034 to +0.078). `--method percentile` gives the report's rule exactly.
 
 ## Quick start: check your own cell images
 
@@ -23,6 +32,7 @@ pip install .                    # from the project root; add [plot] for --figur
 crack-detect cell.png --type mono
 crack-detect cell.png --type poly --figure stages.png   # also save a picture of all stages
 crack-detect cell.png --type mono --json                # machine-readable result
+crack-detect cell.png --type mono --method percentile   # the simpler rule of the report
 
 # many images: a folder (add --recursive for subfolders) or several files
 crack-detect photos/ --type mono --csv report.csv --overlay overlays/
@@ -32,8 +42,8 @@ Each image should show **one cell** (it is resized to 300x300 grey values); `--t
 
 With several images, `crack-detect` checks them in parallel (`--jobs N` to limit the cores) and prints one line per image (verdict, score, file) and a summary. A file that cannot be read is reported as `ERROR` and the others are still checked (exit code 2 if any image failed, 0 otherwise).
 
-- `--csv FILE`: a spreadsheet with one row per image: verdict, score, threshold, both percentiles, number of cracks, crack length and area in pixels, dark-area fraction, overlay path, error message.
-- `--overlay FOLDER`: for each image, `<name>_overlay.png` (600x600) showing **why** the decision was made: cracks in **red**, dark (inactive) areas tinted **orange**, and a frame that is **green** for OK and **red** for DEFECTIVE. No matplotlib needed. Works for a single image too. The ELPV dataset is **not** needed: the package ships a small model file (`src/elpv_crack/model.json`) with the features of the healthy training cells and the decision threshold. `python -m elpv_crack ...` works too.
+- `--csv FILE`: a spreadsheet with one row per image: verdict, score (logistic: probability of a defect), threshold, rule, crack-length and dark-area percentiles, number of cracks, crack length and area in pixels, dark-area fraction, overlay path, error message.
+- `--overlay FOLDER`: for each image, `<name>_overlay.png` (600x600) showing **why** the decision was made: cracks in **red**, dark (inactive) areas tinted **orange**, and a frame that is **green** for OK and **red** for DEFECTIVE. No matplotlib needed. Works for a single image too. The ELPV dataset is **not** needed: the package ships a small model file (`src/elpv_crack/model.json`) with both decision rules and the measurements of the healthy training cells. `python -m elpv_crack ...` works too.
 
 From Python:
 
@@ -74,8 +84,9 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `busbar.py` | busbar detection (row-mean profile) and filling (cubic, linear, smoothing spline) |
 | `edges.py` | own Gaussian convolution, 5-point Laplacian, LoG; Sobel and Canny baselines |
 | `clustering.py` | DBSCAN, elongation filter (covariance eigenvalues), features |
+| `measures.py` | the extra measurements of the logistic rule (dim/dead area, line responses) |
 | `pipeline.py` | per-cell pipeline and parallel driver |
-| `scoring.py` | percentile score and the model file (healthy reference cells + threshold) |
+| `scoring.py` | both decision rules (percentile, logistic) and the model file |
 | `detector.py` | `Detector`: reads an image, runs the pipeline, scores it, decides |
 | `batch.py` | many images: finds them, checks them in parallel, writes the CSV report |
 | `viz.py` | overlay picture (cracks + dark area + verdict frame); figure of all stages (needs matplotlib) |
@@ -91,10 +102,11 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `evaluate.py` | percentile scores, threshold, metrics, bootstrap CI |
 | `experiments.py` | experiments E1–E6 (figures and tables) |
 | `run_all.py` | runs everything and writes `results/` (`--quick`, `--help`) |
-| `build_model.py` | writes `src/elpv_crack/model.json` from the TRAIN half |
-| `detect.py` | checks one ELPV cell by index and compares with the expert label |
+| `select_features.py` | chooses the measurements of the logistic rule (forward selection, CV on TRAIN) |
+| `build_model.py` | writes `src/elpv_crack/model.json` from the TRAIN half; `--evaluate` compares both rules on TEST |
+| `detect.py` | checks one ELPV cell by index and compares with the expert label (`--method`) |
 | `test_numerics.py` | 16 unit tests of the numerical building blocks on synthetic data with known answers |
-| `test_package.py` | 16 tests of the package: bundled model, scores of the sample cells, image input, batch mode, CSV, overlays, command line |
+| `test_package.py` | 18 tests of the package: bundled model, scores of the sample cells (both rules), image input, batch mode, CSV, overlays, command line |
 
 ## Environment
 
@@ -114,7 +126,8 @@ python run_all.py --quick  # same without the E6 sensitivity sweeps (about 1 min
 python detect.py 385       # check one cell and explain every step (a few seconds)
 python test_numerics.py    # unit tests, e.g. stencil exact on quadratics, error O(h^2) (2 s)
 python test_package.py     # tests of the installed package and the crack-detect command (about 15 s)
-python build_model.py      # rebuild the bundled model file after changing a parameter
+python select_features.py  # how the measurements of the logistic rule were chosen (about 1 min)
+python build_model.py --evaluate   # rebuild the bundled model and compare both rules on TEST (about 1 min)
 ```
 
 Both test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.

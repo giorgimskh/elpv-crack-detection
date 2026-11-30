@@ -16,7 +16,7 @@ from .detector import Detector
 from .scoring import Model
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
-CSV_COLUMNS = ["file", "cell_type", "verdict", "score", "threshold",
+CSV_COLUMNS = ["file", "cell_type", "verdict", "score", "threshold", "method",
                "crack_length_percentile", "dark_area_percentile",
                "n_cracks", "crack_length_px", "crack_area_px", "dark_area_fraction",
                "overlay", "error"]
@@ -30,6 +30,7 @@ class Row:
     verdict: str
     score: float | None = None
     threshold: float | None = None
+    method: str = ""
     crack_length_percentile: float | None = None
     dark_area_percentile: float | None = None
     n_cracks: int | None = None
@@ -88,7 +89,7 @@ def _check_one(path, cell_type, model, overlay_path):
         return Row(str(path), cell_type, "ERROR", error=f"{type(e).__name__}: {e}")
     f, pct = r.features, r.percentiles
     return Row(str(path), cell_type, "DEFECTIVE" if r.defective else "OK",
-               r.score, r.threshold, pct["crack_length"], pct["dark_area"],
+               r.score, r.threshold, r.method, pct["crack_length"], pct["dark_area"],
                int(f["n_cracks"]), f["crack_length"], f["crack_area"], f["dark_area"],
                str(overlay_path) if overlay_path is not None else "")
 

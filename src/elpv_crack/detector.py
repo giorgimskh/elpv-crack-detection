@@ -14,6 +14,7 @@ import numpy as np
 from .busbar import bands_from_rows
 from .clustering import (cluster_pixels, keep_elongated, crack_features, dark_area_fraction,
                          dark_pixels)
+from .measures import extra_measures
 from .pipeline import stage_mask
 from .scoring import Model
 
@@ -57,14 +58,16 @@ def read_image(path):
     return to_cell_image(img)
 
 
-def analyse(raw, p):
-    """Run the pipeline step by step and keep every intermediate result."""
+def analyse(raw, p, measures=None):
+    """Run the pipeline step by step and keep every intermediate result.
+    measures: settings of the extra measurements (None = defaults)."""
     filled, valid, mask, rows = stage_mask(raw, p)
     pts, clusters = cluster_pixels(mask, p["eps"], p["min_samples"], p["metric"],
                                    p["min_cluster_size"])
     cracks = keep_elongated(pts, clusters, p["min_elongation"])
     f = crack_features(pts, cracks, mask.shape)
     f["dark_area"] = dark_area_fraction(filled, valid, p["dark_alpha"])
+    f.update(extra_measures(filled, valid, mask, measures))
     return dict(params=p, raw=raw, filled=filled, valid=valid, mask=mask, bands=bands_from_rows(rows),
                 dark=dark_pixels(filled, valid, p["dark_alpha"]),
                 pts=pts, n_clusters=len(set(clusters[clusters >= 0])), cracks=cracks,
@@ -75,12 +78,15 @@ def analyse(raw, p):
 class Result:
     """Outcome of checking one cell."""
     cell_type: str
-    features: dict             # n_cracks, crack_length (px), crack_area (px), dark_area (fraction)
+    features: dict             # n_cracks, crack_length (px), crack_area (px), dark_area (fraction), ...
     percentiles: dict          # crack_length, dark_area among healthy reference cells (0-1)
-    score: float               # max of the percentiles
+    score: float               # logistic: probability of a defect; percentile: max of the percentiles
     threshold: float
     n_healthy: int             # number of healthy reference cells of this type
     stages: dict = field(repr=False, default_factory=dict)   # intermediate images
+    method: str = "logistic"   # decision rule that gave the score
+    contributions: dict = field(default_factory=dict)        # logistic: log-odds added per measurement
+    calibrated: bool = False   # True if the healthy reference cells came from crack-calibrate
 
     @property
     def defective(self):
@@ -89,16 +95,23 @@ class Result:
 
     def to_dict(self):
         """Plain numbers only (for JSON output)."""
-        return dict(cell_type=self.cell_type, defective=bool(self.defective),
-                    score=self.score, threshold=self.threshold,
-                    percentiles=self.percentiles, features=self.features)
+        out = dict(cell_type=self.cell_type, defective=bool(self.defective), method=self.method,
+                   score=self.score, threshold=self.threshold, calibrated=self.calibrated,
+                   percentiles=self.percentiles, features=self.features)
+        if self.contributions:
+            out["contributions"] = self.contributions
+        return out
 
 
 class Detector:
     """Crack detector with a fixed model (by default the one bundled with the package)."""
 
-    def __init__(self, model=None):
+    def __init__(self, model=None, method=None):
+        """model : Model, model file, or None for the bundled model
+        method   : "logistic" or "percentile" (None = the model's own rule)"""
         self.model = model if isinstance(model, Model) else Model.load(model)
+        if method is not None:
+            self.model = self.model.using(method)
 
     @property
     def params(self):
@@ -113,7 +126,12 @@ class Detector:
         cell_type : "mono" or "poly"
         """
         raw = read_image(image) if isinstance(image, (str, Path)) else to_cell_image(image)
-        a = analyse(raw, self.params)
-        pct = self.model.percentiles(a["features"], cell_type)
-        return Result(cell_type, a["features"], pct, max(pct.values()), self.model.threshold,
-                      self.model.n_healthy(cell_type), a)
+        m = self.model
+        m.healthy(cell_type)                    # unknown cell type -> ValueError before any work
+        a = analyse(raw, self.params, m.measures)
+        score, d = m.score(a["features"], cell_type)
+        if "logit" in d:
+            a["intercept"] = m.rules["logistic"]["intercept"]
+        return Result(cell_type, a["features"], d["percentiles"], score, m.threshold,
+                      m.n_healthy(cell_type), a, m.method, d.get("contributions", {}),
+                      m.calibrated(cell_type))
