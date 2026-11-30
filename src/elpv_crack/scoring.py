@@ -26,7 +26,8 @@ values of the healthy reference cells (ELPV TRAIN), both rules and optionally a
 (`crack-calibrate`). With a calibration, percentiles are taken among your
 healthy cells, and the logistic rule first maps each of your measurements to
 the ELPV value at the same healthy-cell percentile (quantile mapping), so the
-rule sees values on the scale it was trained on.
+rule sees values on the scale it was trained on. Values beyond all of your
+healthy cells (clear defects) are not clipped but extended linearly.
 """
 import json
 from dataclasses import dataclass, field, replace
@@ -113,8 +114,21 @@ class Model:
         """With a calibration: each value -> the ELPV healthy value at the same percentile."""
         if not self.calibrated(cell_type):
             return {k: float(features[k]) for k in keys}
+        local, src = self.calibration["reference"][cell_type], self.reference[cell_type]
         u = self.percentiles(features, cell_type, keys)
-        return {k: float(np.quantile(self.reference[cell_type][k], u[k])) for k in keys}
+        out = {}
+        for k in keys:
+            x, lo, hi = float(features[k]), float(local[k][0]), float(local[k][-1])
+            if lo <= x <= hi:
+                out[k] = float(np.quantile(src[k], u[k]))
+                continue
+            # beyond all healthy cells (e.g. a big defect): do not clip, extend linearly,
+            # with the ratio of the spreads (median to the end) of the two healthy sets
+            end, s_end = (hi, src[k][-1]) if x > hi else (lo, src[k][0])
+            spread, s_spread = end - np.median(local[k]), s_end - np.median(src[k])
+            ratio = s_spread / spread if spread != 0 and s_spread / spread > 0 else 1.0
+            out[k] = float(s_end + (x - end) * ratio)
+        return out
 
     def score(self, features, cell_type):
         """Score of one cell -> (score, details). Defective if score >= threshold.

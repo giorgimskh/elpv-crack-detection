@@ -59,6 +59,27 @@ rows = list(check_many(find_images(["photos/"]), "mono", overlay_dir="overlays")
 write_csv(rows, "report.csv")
 ```
 
+### Your own camera: `crack-calibrate`
+
+The model was built from ELPV images. Images from another EL camera differ in resolution, contrast and noise, and then the balance between missed cracks and false alarms can be far off. With **images of healthy cells from your camera** (no defective ones needed; at least 20 per cell type, 100+ is better) you can calibrate it:
+
+```bash
+crack-calibrate healthy_mono/ --type mono --out my_camera.json
+crack-calibrate healthy_poly/ --type poly --model my_camera.json --out my_camera.json   # optional, poly too
+crack-detect photos/ --type mono --model my_camera.json
+```
+
+The percentile rule then compares cells with *your* healthy cells; the logistic rule first maps each measurement to the ELPV value at the same healthy-cell percentile. `code/calibration_check.py` tests this on the TEST half seen through simulated cameras (100 healthy cells per type to calibrate, the other 965 cells to evaluate):
+
+| simulated camera | rule | accuracy before → after | defects found before → after | healthy flagged before → after |
+|---|---|---|---|---|
+| same as ELPV | logistic | 0.764 → 0.764 | 63.5 % → 63.3 % | 14.1 % → 13.9 % |
+| blur + gamma + noise | logistic | 0.748 → 0.758 | 64.7 % → 57.7 % | 17.7 % → 10.8 % |
+| low contrast + noise | logistic | 0.695 → **0.739** | 29.0 % → 47.9 % | 0.4 % → 6.9 % |
+| low contrast + noise | percentile | 0.651 → **0.712** | 74.2 % → 53.5 % | 41.7 % → 15.7 % |
+
+So calibration changes little when the camera is similar, and corrects a badly shifted balance when it is not. It cannot recover detail a camera does not capture: the AUC stays lower than on ELPV images.
+
 ## Folder structure
 
 ```
@@ -91,6 +112,7 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `batch.py` | many images: finds them, checks them in parallel, writes the CSV report |
 | `viz.py` | overlay picture (cracks + dark area + verdict frame); figure of all stages (needs matplotlib) |
 | `cli.py` | the `crack-detect` command |
+| `calibrate.py` | the `crack-calibrate` command: calibration with healthy cells from another camera |
 | `model.json` | the bundled model, built by `code/build_model.py` |
 
 **The research scripts** (`code/`, need the ELPV dataset, see "How to run"):
@@ -104,9 +126,10 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `run_all.py` | runs everything and writes `results/` (`--quick`, `--help`) |
 | `select_features.py` | chooses the measurements of the logistic rule (forward selection, CV on TRAIN) |
 | `build_model.py` | writes `src/elpv_crack/model.json` from the TRAIN half; `--evaluate` compares both rules on TEST |
+| `calibration_check.py` | tests calibration with simulated cameras on the TEST half |
 | `detect.py` | checks one ELPV cell by index and compares with the expert label (`--method`) |
 | `test_numerics.py` | 16 unit tests of the numerical building blocks on synthetic data with known answers |
-| `test_package.py` | 18 tests of the package: bundled model, scores of the sample cells (both rules), image input, batch mode, CSV, overlays, command line |
+| `test_package.py` | 20 tests of the package: bundled model, scores of the sample cells (both rules), calibration, image input, batch mode, CSV, overlays, command line |
 
 ## Environment
 

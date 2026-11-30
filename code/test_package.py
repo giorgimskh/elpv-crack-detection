@@ -218,6 +218,60 @@ def test_overlay_marks_cracks_and_verdict():
     assert not ok.defective and tuple(overlay_image(ok)[0, 0]) == OK_RGB
 
 
+# ------------------------------------------------------------------ calibration
+def test_calibrating_with_the_reference_itself_changes_nothing():
+    from elpv_crack.calibrate import calibrate
+    m = _detector.model
+    for t in ("mono", "poly"):          # same values as the reference -> same percentiles
+        ref = m.reference[t]
+        m = calibrate(m, [{k: ref[k][j] for k in ref} for j in range(len(ref["dark_area"]))], t)
+    assert m.calibrated("mono") and m.calibrated("poly")
+    for i, im, t in samples():
+        assert Detector(m.using("percentile")).check(im, t).score == EXPECTED[i]
+        r = Detector(m).check(im, t)
+        assert abs(r.score - EXPECTED_LOGISTIC[i]) < 0.01 and r.calibrated
+    with tempfile.TemporaryDirectory() as d:
+        m2 = Model.load(m.save(Path(d) / "cal.json"))
+    assert m2.calibrated("mono") and np.array_equal(m2.calibration["reference"]["poly"]["line_fine"],
+                                                     m.calibration["reference"]["poly"]["line_fine"])
+
+
+def write_healthy_variants(folder, cell_type):
+    """24 images of healthy cells: the healthy samples of all types, flipped 4 ways."""
+    from skimage import io as skio
+    n = 0
+    for i, im, t in samples():
+        if EXPECTED_LOGISTIC[i] < 0.5:
+            for k, v in enumerate((im, im[::-1], im[:, ::-1], im[::-1, ::-1])):
+                skio.imsave(Path(folder) / f"healthy_{i}_{k}.png", np.ascontiguousarray(v))
+                n += 1
+    return n
+
+
+def test_crack_calibrate_command():
+    from elpv_crack.calibrate import main as calibrate_main
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        (d / "healthy").mkdir()
+        n = write_healthy_variants(d / "healthy", "mono")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = calibrate_main([str(d / "healthy"), "--type", "mono", "--out", str(d / "cam.json")])
+        assert code == 0 and n >= 20 and "Calibrated mono" in out.getvalue(), err.getvalue()
+        m = Model.load(d / "cam.json")
+        assert m.calibrated("mono") and not m.calibrated("poly") and m.n_healthy("mono") == n
+        _, im, t = samples()[0]
+        skio_path = d / "cell.png"
+        from skimage import io as skio
+        skio.imsave(skio_path, im)
+        code, text, _ = run_cli(str(skio_path), "--type", "mono", "--model", str(d / "cam.json"))
+        assert code == 0 and "calibrated" in text
+        # too few cells is an error
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err := io.StringIO()):
+            code = calibrate_main([str(skio_path), "--type", "mono", "--out", str(d / "x.json")])
+        assert code == 2 and "at least 20" in err.getvalue() and not (d / "x.json").exists()
+
+
 # ------------------------------------------------------------------ command line
 def test_cli_json_output():
     i, im, t = samples()[0]

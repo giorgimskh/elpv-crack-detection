@@ -29,6 +29,7 @@ research = ["matplotlib>=3.7", "elpv-dataset>=1.0"]
 
 [project.scripts]
 crack-detect = "elpv_crack.cli:main"
+crack-calibrate = "elpv_crack.calibrate:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
