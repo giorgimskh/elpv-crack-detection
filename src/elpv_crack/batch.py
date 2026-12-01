@@ -20,6 +20,9 @@ CSV_COLUMNS = ["file", "cell_type", "verdict", "score", "threshold", "method",
                "crack_length_percentile", "dark_area_percentile",
                "n_cracks", "crack_length_px", "crack_area_px", "dark_area_fraction",
                "overlay", "error"]
+# module mode: one line per cell, with its position in the module
+MODULE_CSV_COLUMNS = (["file", "cell", "row", "col"] + CSV_COLUMNS[1:3]
+                      + ["dark_cell", "brightness"] + CSV_COLUMNS[3:])
 
 
 @dataclass
@@ -113,13 +116,14 @@ def check_many(files, cell_type, model=None, overlay_dir=None, n_jobs=-1):
     yield from Parallel(n_jobs=n_jobs, return_as="generator")(jobs)
 
 
-def write_csv(rows, path):
-    """Write the rows as a CSV report (one line per image)."""
+def write_csv(rows, path, columns=CSV_COLUMNS):
+    """Write the rows (Row objects or dicts) as a CSV report, one line each."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+        w = csv.DictWriter(fh, fieldnames=columns)
         w.writeheader()
         for r in rows:
-            w.writerow({k: ("" if v is None else v) for k, v in r.to_dict().items()})
+            d = r if isinstance(r, dict) else r.to_dict()
+            w.writerow({k: ("" if d.get(k) is None else d.get(k)) for k in columns})
     return path

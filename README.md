@@ -40,7 +40,7 @@ crack-detect cell.png --type mono --method percentile   # the simpler rule of th
 crack-detect photos/ --type mono --csv report.csv --overlay overlays/
 ```
 
-Each image should show **one cell** (it is resized to 300x300 grey values); `--type` (`mono` or `poly`) applies to all images.
+Each image should show **one cell** (it is resized to 300x300 grey values), or, with `--module`, a whole module (see below); `--type` (`mono` or `poly`) applies to all images.
 
 With several images, `crack-detect` checks them in parallel (`--jobs N` to limit the cores) and prints one line per image (verdict, score, file) and a summary. A file that cannot be read is reported as `ERROR` and the others are still checked (exit code 2 if any image failed, 0 otherwise).
 
@@ -60,6 +60,44 @@ from elpv_crack import find_images, check_many, write_csv
 rows = list(check_many(find_images(["photos/"]), "mono", overlay_dir="overlays"))
 write_csv(rows, "report.csv")
 ```
+
+### Whole modules: `--module`
+
+EL images usually show a whole module, not one cell. With `--module`, `crack-detect` finds the module in the image, straightens it (perspective and tilt), counts the cell grid, cuts out every cell and checks each one:
+
+```bash
+crack-detect module.png --type mono --module                      # grid of OK / DEFECTIVE cells
+crack-detect module.png --type mono --module --overlay overlays/  # + pictures
+crack-detect modules/ --type poly --module --csv cells.csv        # many modules, one CSV line per cell
+crack-detect module.tif --type mono --module --grid 6x10          # set the grid if it is counted wrong
+crack-detect healthy_modules/ --type mono --module --save-cells cells/   # cut out cells, e.g. for crack-calibrate
+```
+
+```
+Grid      : 6 x 10 cells (counted; set it with --grid if wrong)
+Cells     : . = OK, X = DEFECTIVE (...)
+                 1  2  3  4  5  6  7  8  9 10
+              A  .  .  X  .  .  .  .  .  .  .
+              B  .  .  .  .  .  .  .  X  .  .
+              ...
+RESULT    : DEFECTIVE: 2 of 60 cells (A3, B8)
+```
+
+Cells are named by row letter and column number (A1 is top left). `--overlay` writes `<name>_module.png` (the image with every cell tinted green or red and the found outline in blue, to check that the module and grid were found correctly) and `<name>_cells.png` (every cell's overlay in the module's layout). 16-bit images are read with their full range. If the busbars run vertically, the cells are turned 90 degrees before checking.
+
+A module also shows what a single cell image cannot: how bright each cell is compared with the others. Cells are stretched to full contrast before checking (as the ELPV cells are), so a cell that gives no light at all would look normal on its own. In module mode, a cell less than 50 % as bright as the typical cell of its module is DEFECTIVE as a **dark cell** (CSV columns `dark_cell`, `brightness`). The 50 % is a plain choice, not fitted.
+
+How well does it work? There are no labelled whole-module images in ELPV, so `code/module_check.py` tiles the TEST cells into 18 synthetic 6x10 modules (`code/synth_module.py`) and checks them:
+
+| | grid found | same verdict as cell alone | AUC | accuracy | defects found | healthy passed |
+|---|---|---|---|---|---|---|
+| cells one by one | | | 0.853 | 0.790 | 63.4 % | 87.3 % |
+| modules, straight | 18/18 | 93.5 % | 0.844 | 0.797 | 62.8 % | 88.7 % |
+| modules, in perspective + rotated 4° + noise | 18/18 | 91.8 % | 0.842 | 0.791 | 63.4 % | 87.4 % |
+
+So the module steps cost little. The changed verdicts are cells near the threshold: the single-cell detector itself changes about 3 % of its verdicts when a cell is moved by one pixel. The two threshold settings of the grid step were chosen on TRAIN modules.
+
+Limits: the module must be completely in the image, turned by less than about 30 degrees, seen roughly from the front (opposite sides differ by less than about 20 %), and all cells of one type. Half-cut (non-square) cells are squeezed to 300x300, which the model was not built for. This was tested on synthetic modules only, not yet on real module photographs.
 
 ### Your own camera: `crack-calibrate`
 
@@ -113,7 +151,8 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `scoring.py` | both decision rules (percentile, logistic) and the model file |
 | `detector.py` | `Detector`: reads an image, runs the pipeline, scores it, decides |
 | `batch.py` | many images: finds them, checks them in parallel, writes the CSV report |
-| `viz.py` | overlay picture (cracks + dark area + verdict frame); figure of all stages (needs matplotlib) |
+| `viz.py` | overlay picture (cracks + dark area + verdict frame); module pictures; figure of all stages (needs matplotlib) |
+| `module.py` | whole modules: outline, straightening, cell grid, dark cells, checking every cell |
 | `cli.py` | the `crack-detect` command |
 | `calibrate.py` | the `crack-calibrate` command: calibration with healthy cells from another camera |
 | `model.json` | the bundled model, built by `code/build_model.py` |
@@ -130,9 +169,12 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `select_features.py` | chooses the measurements of the logistic rule (forward selection, CV on TRAIN) |
 | `build_model.py` | writes `src/elpv_crack/model.json` from the TRAIN half; `--evaluate` compares both rules on TEST |
 | `calibration_check.py` | tests calibration with simulated cameras on the TEST half |
+| `synth_module.py` | synthetic module images built from cells (for module mode) |
+| `module_check.py` | tests module mode on synthetic modules of TEST cells |
 | `detect.py` | checks one ELPV cell by index and compares with the expert label (`--method`) |
 | `test_numerics.py` | 16 unit tests of the numerical building blocks on synthetic data with known answers |
 | `test_package.py` | 20 tests of the package: bundled model, scores of the sample cells (both rules), calibration, image input, batch mode, CSV, overlays, command line |
+| `test_module.py` | 12 tests of module mode on synthetic modules: grid, perspective, 16-bit, vertical busbars, dead cells, command line |
 
 ## Environment
 
@@ -152,11 +194,13 @@ python run_all.py --quick  # same without the E6 sensitivity sweeps (about 1 min
 python detect.py 385       # check one cell and explain every step (a few seconds)
 python test_numerics.py    # unit tests, e.g. stencil exact on quadratics, error O(h^2) (2 s)
 python test_package.py     # tests of the installed package and the crack-detect command (about 15 s)
+python test_module.py      # tests of module mode (about 10 s)
+python module_check.py     # module mode on synthetic modules of TEST cells (about 1 min)
 python select_features.py  # how the measurements of the logistic rule were chosen (about 1 min)
 python build_model.py --evaluate   # rebuild the bundled model and compare both rules on TEST (about 1 min)
 ```
 
-Both test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.
+The test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.
 
 Every script explains itself with `--help`. Optional: `python data.py` prints dataset statistics and writes `data/elpv_samples.npz`.
 

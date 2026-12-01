@@ -59,6 +59,10 @@ jobs:
         working-directory: code
         run: python test_package.py
 
+      - name: Module tests
+        working-directory: code
+        run: python test_module.py
+
       - name: Command works from the installed package
         shell: bash
         run: |

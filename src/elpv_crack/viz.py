@@ -27,15 +27,18 @@ CRACK_RGB = (230, 30, 30)       # crack pixels
 DARK_RGB = (255, 170, 0)        # tint of the dark (inactive) area
 OK_RGB = (27, 175, 122)         # frame of a cell judged OK
 DEFECT_RGB = (220, 40, 40)      # frame of a cell judged DEFECTIVE
+OUTLINE_RGB = (42, 120, 214)    # outline of a found module
 
 
-def overlay_image(result, scale=2, frame=8):
+def overlay_image(result, scale=2, frame=8, defective=None):
     """RGB uint8 picture of a checked cell for people: the cell in grey, the dark
     (inactive) area tinted orange, the cracks in red (slightly thickened so they
     are visible), and a frame that is green for OK and red for DEFECTIVE.
     These are the two things the score measures. Needs no matplotlib.
 
-    scale : enlarge the 300x300 cell by this integer factor (2 -> 600x600)
+    scale     : enlarge the 300x300 cell by this integer factor (2 -> 600x600)
+    defective : colour of the frame (None = result.defective; a module can
+                judge a cell DEFECTIVE for being dark, see module.py)
     """
     from scipy.ndimage import binary_dilation
     a = result.stages
@@ -49,7 +52,7 @@ def overlay_image(result, scale=2, frame=8):
     rgb[crack] = CRACK_RGB
     rgb = np.kron(rgb, np.ones((scale, scale, 1)))                    # nearest-neighbour upscale
     out = np.empty((rgb.shape[0] + 2 * frame, rgb.shape[1] + 2 * frame, 3))
-    out[:] = DEFECT_RGB if result.defective else OK_RGB
+    out[:] = DEFECT_RGB if (result.defective if defective is None else defective) else OK_RGB
     out[frame:-frame, frame:-frame] = rgb
     return np.clip(out, 0, 255).astype(np.uint8)
 
@@ -100,3 +103,70 @@ def save_stage_figure(result, path, title=""):
         fig.savefig(path)
         plt.close(fig)
     return path
+
+
+# ------------------------------------------------------------------ modules
+def module_map_image(mres, max_side=1600):
+    """RGB uint8 picture of a checked module as it was photographed: every cell
+    tinted green (OK) or red (DEFECTIVE), and the found outline in blue, so you
+    can see at a glance whether the module and its cells were found correctly.
+
+    max_side : the picture is shrunk so that its longer side is at most this
+    """
+    from skimage import draw, transform
+    from .preprocess import normalize
+    grey = mres.image
+    f = min(1.0, max_side / max(grey.shape))
+    small = transform.rescale(grey, f, anti_aliasing=True, preserve_range=True) if f < 1 else grey
+    rgb = np.repeat((255 * normalize(small, 1, 99))[..., None], 3, axis=2)
+    h, w = small.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    st = mres.transform.inverse(np.c_[xx.ravel(), yy.ravel()] / f)      # straight (x, y)
+    sx, sy = st[:, 0].reshape(h, w), st[:, 1].reshape(h, w)
+    (r0, r1), (c0, c1) = mres.rows, mres.cols
+    i = np.searchsorted(r0, sy, side="right") - 1
+    j = np.searchsorted(c0, sx, side="right") - 1
+    inside = (i >= 0) & (j >= 0)
+    i, j = np.clip(i, 0, len(r0) - 1), np.clip(j, 0, len(c0) - 1)
+    inside &= (sy < r1[i]) & (sx < c1[j])
+    rows, cols = mres.grid
+    bad = np.array([[mres.is_defective(i, j) for j in range(cols)] for i in range(rows)])
+    red, green = inside & bad[i, j], inside & ~bad[i, j]
+    rgb[red] = 0.55 * rgb[red] + 0.45 * np.array(DEFECT_RGB)
+    rgb[green] = 0.8 * rgb[green] + 0.2 * np.array(OK_RGB)
+    c = mres.corners * f
+    for k in range(4):
+        (x0, y0), (x1, y1) = c[k], c[(k + 1) % 4]
+        for d in (-1, 0, 1):
+            rr, cc = draw.line(int(round(y0)) + d, int(round(x0)), int(round(y1)) + d, int(round(x1)))
+            ok = (rr >= 0) & (rr < h) & (cc >= 0) & (cc < w)
+            rgb[rr[ok], cc[ok]] = OUTLINE_RGB
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def module_cells_image(mres, spacing=6):
+    """RGB uint8 sheet of every cell's overlay (cracks red, dark area orange,
+    frame green/red) in the module's layout, as the detector saw the cells."""
+    tiles = [[overlay_image(r, scale=1, frame=4, defective=mres.is_defective(i, j))
+              for j, r in enumerate(row)] for i, row in enumerate(mres.cells)]
+    th, tw = tiles[0][0].shape[:2]
+    rows, cols = mres.grid
+    out = np.full((rows * (th + spacing) + spacing, cols * (tw + spacing) + spacing, 3), 40,
+                  np.uint8)
+    for i, row in enumerate(tiles):
+        for j, t in enumerate(row):
+            y, x = spacing + i * (th + spacing), spacing + j * (tw + spacing)
+            out[y:y + th, x:x + tw] = t
+    return out
+
+
+def save_module_overlays(mres, folder, stem):
+    """Write <stem>_module.png (module_map_image) and <stem>_cells.png
+    (module_cells_image) into folder; returns both paths."""
+    from skimage import io
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = folder / f"{stem}_module.png", folder / f"{stem}_cells.png"
+    io.imsave(paths[0], module_map_image(mres), check_contrast=False)
+    io.imsave(paths[1], module_cells_image(mres), check_contrast=False)
+    return paths

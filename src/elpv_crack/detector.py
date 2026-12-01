@@ -21,6 +21,19 @@ from .scoring import Model
 CELL_SIZE = (300, 300)
 
 
+def to_grey(img):
+    """Any grey or colour image -> 2-D float array of grey values (bit depth kept,
+    e.g. 16-bit camera images keep their full range)."""
+    img = np.asarray(img)
+    if img.ndim == 3:
+        from skimage import color
+        img = img[..., :3] if img.shape[2] >= 3 else img[..., 0]
+        img = color.rgb2gray(img) if img.ndim == 3 else img
+    if img.ndim != 2:
+        raise ValueError(f"expected a 2-D grey or 3-D colour image, got shape {img.shape}")
+    return img.astype(float)
+
+
 def to_cell_image(img):
     """Any grey or colour image -> 300x300 uint8 grey values, like the ELPV cells.
 
@@ -30,21 +43,16 @@ def to_cell_image(img):
     img = np.asarray(img)
     if img.shape == CELL_SIZE and img.dtype == np.uint8:
         return img
-    from skimage import color, transform
-    if img.ndim == 3:
-        img = img[..., :3] if img.shape[2] >= 3 else img[..., 0]
-        img = color.rgb2gray(img) if img.ndim == 3 else img
-    if img.ndim != 2:
-        raise ValueError(f"expected a 2-D grey or 3-D colour image, got shape {img.shape}")
-    img = img.astype(float)
+    img = to_grey(img)
     if img.shape != CELL_SIZE:
+        from skimage import transform
         img = transform.resize(img, CELL_SIZE, anti_aliasing=True, preserve_range=True)
     img = (img - img.min()) / max(np.ptp(img), 1e-12) * 255
     return img.astype(np.uint8)
 
 
-def read_image(path):
-    """Read an image file as a 300x300 uint8 grey-value array."""
+def load_image(path):
+    """Read an image file as it is stored (any size, bit depth and colour)."""
     from skimage import io
     path = Path(path)
     if not path.is_file():
@@ -52,10 +60,14 @@ def read_image(path):
     with open(path, "rb") as fh:        # read ourselves, so the file is always closed again
         data = fh.read()                # (Windows cannot delete a file that is still open)
     try:
-        img = io.imread(BytesIO(data))
+        return io.imread(BytesIO(data))
     except Exception:  # the image libraries raise many different errors
         raise ValueError(f"cannot read {path} as an image") from None
-    return to_cell_image(img)
+
+
+def read_image(path):
+    """Read an image file as a 300x300 uint8 grey-value array."""
+    return to_cell_image(load_image(path))
 
 
 def analyse(raw, p, measures=None):
