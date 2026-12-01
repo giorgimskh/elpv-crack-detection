@@ -108,15 +108,27 @@ def evaluate(model, F, proba, types, test):
     print(f"\nTEST half, {len(rows)} cells ({int(y[rows].sum())} defective):")
     print(f"{'rule':12s} {'AUC (95% CI)':>20s} {'accuracy':>9s} {'sensitivity':>12s} "
           f"{'specificity':>12s} {'mono AUC':>9s} {'poly AUC':>9s}")
+    scores = {}
     for method in ("percentile", "logistic"):
         m = model.using(method)
-        s = np.array([m.score({k: F[k][i] for k in F}, types[i])[0] for i in rows])
+        s = scores[method] = np.array([m.score({k: F[k][i] for k in F}, types[i])[0] for i in rows])
         yt, poly = y[rows], types[rows] == "poly"
         r = classification_metrics(yt, s >= m.threshold)
         lo, hi = bootstrap_auc_ci(yt, s)
         print(f"{method:12s} {roc_auc_score(yt, s):8.3f} ({lo:.3f}-{hi:.3f}) {r['accuracy']:9.3f} "
               f"{r['recall']:12.3f} {r['specificity']:12.3f} "
               f"{roc_auc_score(yt[~poly], s[~poly]):9.3f} {roc_auc_score(yt[poly], s[poly]):9.3f}")
+    # paired bootstrap: the same resampled cells for both rules
+    rng, gains = np.random.default_rng(SEED), []
+    for _ in range(1000):
+        i = rng.integers(0, len(yt), len(yt))
+        if yt[i].all() or (~yt[i]).all():
+            continue
+        gains.append(roc_auc_score(yt[i], scores["logistic"][i])
+                     - roc_auc_score(yt[i], scores["percentile"][i]))
+    gain = roc_auc_score(yt, scores["logistic"]) - roc_auc_score(yt, scores["percentile"])
+    lo, hi = np.quantile(gains, [0.025, 0.975])
+    print(f"AUC gain logistic - percentile: {gain:+.3f} (paired bootstrap 95% CI {lo:+.3f} to {hi:+.3f})")
 
 
 def main():

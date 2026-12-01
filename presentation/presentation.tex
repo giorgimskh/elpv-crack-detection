@@ -100,6 +100,61 @@ defective if $s\ge t$, $t$ = Youden-optimal on TRAIN ($0.935$).
 \scriptsize\input{../results/tables/classification.tex}
 \end{frame}
 
+% ------------------------------------------------------------------ 6b
+\begin{frame}{Better decision rule and calibration to other cameras}
+\begin{columns}[T]
+\column{0.5\textwidth}\small
+\textbf{Logistic rule} (package default): 6 measurements of the same pipeline, chosen by forward
+selection with 5-fold CV on TRAIN: dark area $<0.8$ / $<0.3\times$ median, LoG line fraction at
+$\sigma=1.5$ and $5$, crack area, candidate pixels.\\[1mm]
+$x\mapsto\log(1+100x)$, standardise, $L_2$ logistic regression, separate weights mono/poly.\\[2mm]
+\scriptsize
+\begin{tabular}{lccc}\toprule
+TEST (1{,}165) & AUC & mono & poly\\\midrule
+percentile & 0.797 & 0.836 & 0.759\\
+logistic & \textbf{0.854} & \textbf{0.875} & \textbf{0.836}\\\bottomrule
+\end{tabular}\\[1mm]
+gain $+0.057$, paired bootstrap CI $+0.034$ to $+0.078$
+\column{0.5\textwidth}\small
+\textbf{Calibration} with \emph{healthy} cells of the new camera only: quantile mapping
+$x\mapsto\hat F^{-1}_{\text{ELPV}}(\hat F_{\text{new}}(x))$.\\[1mm]
+Simulated low-contrast + noisy camera (logistic):\\[1mm]
+\scriptsize
+\begin{tabular}{lcc}\toprule
+& before & after\\\midrule
+AUC & 0.733 & 0.767\\
+defects found & 29.0\,\% & 47.9\,\%\\
+healthy flagged & 0.4\,\% & 6.9\,\%\\\bottomrule
+\end{tabular}\\[1mm]
+\small Similar camera: almost no change. Lost detail is not recovered.
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 6c
+\begin{frame}{Whole modules and cells from other sources}
+\begin{columns}[T]
+\column{0.5\textwidth}\small
+\textbf{Module mode:} bright region $\to$ 4 sides by robust least squares $\to$ projective
+transform to a rectangle $\to$ cell grid from dips of row/column means $\to$ check every cell;
+cells $<50\,\%$ of typical brightness flagged as dead.\\[2mm]
+18 synthetic $6\times10$ modules of TEST cells:
+grid found 18/18 (also with perspective, $4^\circ$ tilt, noise); 92--94\,\% same verdict as
+single cells; AUC $0.853\to0.84$.\\
+Not yet tested on real module photographs.
+\column{0.5\textwidth}\small
+\textbf{Other cameras:} 527 cells from 4 non-ELPV sources (Pratt et al.\ 2023).\\[1mm]
+\scriptsize
+\begin{tabular}{lcc}\toprule
+& AUC & healthy flagged\\\midrule
+ELPV model & 0.64--0.68 & 50--55\,\%\\
+calibrated per source & 0.69--0.72 & 18--20\,\%\\\bottomrule
+\end{tabular}\\[1mm]
+\small CFVS (mono) 0.81; ARTS (5--6 busbars, strong grain) $\approx$ chance.
+Small cracks often missed.\\[1mm]
+$\Rightarrow$ built for ELPV-like cells; calibrate before use.
+\end{columns}
+\end{frame}
+
 % ------------------------------------------------------------------ 7
 \begin{frame}{Error and sensitivity analysis}
 \centering\includegraphics[height=0.33\textheight]{interp_error.png}\\
@@ -116,7 +171,8 @@ LoG 0.83 $>$ Canny 0.80 $>$ Sobel 0.78.
 \begin{itemize}
 \item \textbf{Tool:} Claude Code (Anthropic, Claude Opus), agent session on my laptop.
 \item \textbf{AI-assisted:} code drafts for all modules, running the experiments, proposals
-(elongation filter, percentile score, smoothing spline), drafts of README, report, slides.
+(elongation filter, percentile score, smoothing spline), the package extensions (logistic rule,
+calibration, module mode, benchmark check), drafts of README, report, slides.
 \item \textbf{How I checked / changed it:} own LoG vs SciPy \texttt{gaussian\_laplace};
 16 unit tests with known answers (stencil exact on quadratics, error ratio $\approx4$ when $h$
 is halved $\Rightarrow O(h^2)$, splines exact on polynomials);
@@ -128,8 +184,9 @@ bounds (checked by tests and by hand); literature claims must be verified.
 \item \textbf{Full log:} \texttt{supplementary/ai\_usage\_log.md}
 \end{itemize}
 \vspace{2mm}
-\textbf{Conclusion.} Classical pipeline: AUC 0.80 (mono 0.84, poly 0.76), interpretable, robust
-to noise and precision; main errors from poly grain boundaries and ambiguous labels.
+\textbf{Conclusion.} Classical pipeline: AUC 0.80 (mono 0.84, poly 0.76), 0.85 with the logistic
+rule; interpretable, robust to noise and precision. Main errors: poly grain boundaries, ambiguous
+labels, and transfer to other cameras (AUC $\approx0.7$ after calibration).
 \end{frame}
 
 \end{document}

@@ -14,7 +14,7 @@ Finds cracks in solar-cell electroluminescence (EL) images with **classical nume
 
 **Result on the held-out test half (1,165 cells):** AUC = 0.797 (95% CI 0.77–0.82), accuracy 0.782.
 
-The full write-up (8-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf). It describes this percentile rule.
+The full write-up (9-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf). Sections 2–4 describe this percentile rule; Section 5 covers the later extensions (logistic rule, calibration, module mode, cells from other sources).
 
 **Improved rule (the package default, added after the report).** Six measurements of the same pipeline (dim area, dead area, fine and coarse line response, crack area, candidate pixels) are combined by logistic regression. Everything was chosen and fitted on the TRAIN half only (`code/select_features.py`, `code/build_model.py`); on the same held-out test cells:
 
@@ -23,7 +23,7 @@ The full write-up (8-page report and slides) is in [`report/report.pdf`](report/
 | percentile (report) | 0.797 (0.77–0.82) | 0.782 | 58.4 % | 89.0 % | 0.836 | 0.759 |
 | **logistic (default)** | **0.854** (0.83–0.88) | **0.791** | **63.5 %** | 87.5 % | **0.875** | **0.836** |
 
-The AUC gain is +0.057 (paired bootstrap 95% CI +0.034 to +0.078). `--method percentile` gives the report's rule exactly.
+The AUC gain is +0.057 (paired bootstrap 95% CI +0.034 to +0.078, printed by `build_model.py --evaluate`). `--method percentile` gives the report's rule exactly.
 
 ## Quick start: check your own cell images
 

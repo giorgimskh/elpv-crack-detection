@@ -34,6 +34,10 @@ features gives AUC $=0.797$ (95\,\% CI $0.77$--$0.82$), precision $0.74$ and rec
 We quantify the interpolation error in $L_1$, $L_2$, $L_\infty$ norms, the truncation/round-off
 trade-off of finite differences, the effect of float32 vs float64, and the sensitivity to noise,
 $\sigma$, DBSCAN parameters and distance norm.
+A logistic regression on six measurements of the same pipeline, fitted on TRAIN only, raises
+the TEST AUC to $0.854$ (paired gain $+0.057$, 95\,\% CI $+0.034$ to $+0.078$). We also
+calibrate the model to other cameras with healthy cells only, check whole modules cell by
+cell, and test on 527 cells from four other sources, where the AUC drops to $0.64$--$0.72$.
 \end{abstract}
 
 \section{Problem and motivation}
@@ -288,10 +292,88 @@ no point can be a core point, no crack is found, and only the dark-area feature 
 Excluding the filled busbar rows from crack candidates reduces spurious cracks
 (1.36$\to$1.17 per cell) at equal AUC.
 
+\section{Extensions: logistic rule, other cameras, whole modules}\label{sec:ext}
+The method above is the one evaluated in E1--E6. It is packaged as the command
+\texttt{crack-detect}; this section adds four extensions of the package, each evaluated with
+the same TRAIN/TEST split (scripts in \texttt{code/}, README).
+
+\paragraph{Logistic rule (package default).} The percentile rule uses only two features.
+From 25 candidate measurements of the same pipeline, forward selection with 5-fold
+cross-validation on TRAIN (\texttt{select\_features.py}) chose six: dark area below
+$0.8\times$ and $0.3\times$ the median (dimmed and dead parts), the fraction of pixels with
+LoG response $>0.035$ at $\sigma=1.5$ and at $\sigma=5$ (thin cracks, wide dark bands), crack
+area, and the number of candidate pixels before DBSCAN. Each measurement $x$ is transformed by
+$\operatorname{sign}(x)\log(1+100|x|)$ (the raw values are heavily right-skewed) and
+standardised; an $L_2$-regularised logistic regression ($C=0.3$) with a poly indicator and
+poly interaction terms (separate weights per cell type) gives the defect probability. The
+threshold $0.468$ maximises Youden's $J$ on out-of-fold TRAIN predictions.
+Table~\ref{tab:logit} compares both rules on the same TEST cells. The gain is largest on poly
+cells ($0.759\to0.836$).
+
+\begin{table}[h]
+\centering\small\caption{Both decision rules on the TEST half (1{,}165 cells, 411 defective);
+TRAIN-only fitting. Paired bootstrap of the AUC gain: $+0.057$ ($+0.034$ to $+0.078$).}
+\label{tab:logit}
+\begin{tabular}{lcccccc}\toprule
+rule & AUC (95\,\% CI) & accuracy & sensitivity & specificity & mono AUC & poly AUC\\\midrule
+percentile (Sec.~2.5) & 0.797 (0.768--0.825) & 0.782 & 0.584 & 0.890 & 0.836 & 0.759\\
+logistic & \textbf{0.854} (0.830--0.876) & \textbf{0.791} & \textbf{0.635} & 0.875 & \textbf{0.875} & \textbf{0.836}\\
+\bottomrule\end{tabular}
+\end{table}
+
+\paragraph{Calibration to another camera.} A model fitted to one camera transfers poorly to
+another: resolution, contrast and noise shift every measurement. \texttt{crack-calibrate}
+needs only \emph{healthy} cells of the new camera. The percentile rule then uses their
+empirical distribution $\hat F_{\text{new}}$; the logistic rule applies quantile mapping
+$x\mapsto \hat F^{-1}_{\text{ELPV}}\big(\hat F_{\text{new}}(x)\big)$ to every measurement before
+the fixed weights. We simulated cameras on the TEST half (100 healthy cells per type to
+calibrate, the other 965 cells to evaluate; Table~\ref{tab:calib}). With a similar camera,
+calibration changes almost nothing; with low contrast and noise, the uncalibrated logistic rule
+finds only 29\,\% of defects, and calibration restores the balance (48\,\% found, 6.9\,\%
+false alarms). Calibration cannot add detail the camera lost: the AUC stays below ELPV's.
+
+\begin{table}[h]
+\centering\small\caption{Simulated cameras: before $\to$ after calibration (965 TEST cells).}
+\label{tab:calib}
+\begin{tabular}{llccc}\toprule
+camera & rule & AUC & defects found & healthy flagged\\\midrule
+same as ELPV & logistic & 0.849 $\to$ 0.845 & 63.5 $\to$ 63.3\,\% & 14.1 $\to$ 13.9\,\%\\
+blur + gamma + noise & logistic & 0.803 $\to$ 0.802 & 64.7 $\to$ 57.7\,\% & 17.7 $\to$ 10.8\,\%\\
+low contrast + noise & logistic & 0.733 $\to$ 0.767 & 29.0 $\to$ 47.9\,\% & 0.4 $\to$ 6.9\,\%\\
+low contrast + noise & percentile & 0.709 $\to$ 0.760 & 74.2 $\to$ 53.5\,\% & 41.7 $\to$ 15.7\,\%\\
+\bottomrule\end{tabular}
+\end{table}
+
+\paragraph{Whole modules.} Real EL images show a module, not a cell. \texttt{crack-detect
+--module} thresholds the bright module region, fits its four sides by robust least squares,
+removes perspective and tilt with the projective transform that maps the corners to a
+rectangle, and finds the cell grid from dips of the row and column means (the same idea as the
+busbar detector): for each possible cell count $n$ the $n-1$ evenly spaced dips must all stay
+deep. Each cell is cut out and checked; a cell less than half as bright as the module's typical
+cell is also flagged (a dead cell looks normal after the per-cell contrast stretch). ELPV has
+no module images, so we tiled the 1{,}080 TEST cells into 18 synthetic $6\times10$ modules. The
+grid was found in 18/18 modules both straight and with perspective, $4^\circ$ rotation and
+noise; 93.5\,\% / 91.8\,\% of the verdicts equal the single-cell ones, and the AUC changes
+from 0.853 to 0.844 / 0.842. The changed verdicts are cells near the threshold (moving a cell by
+one pixel changes about 3\,\% of verdicts). Real module photographs were not tested.
+
+\paragraph{Cells from other sources.} All numbers so far are on ELPV cells. On the
+independent EL benchmark of Pratt et al.~\cite{pratt} (527 cells from four sources, 99
+defective = crack or inactive area in the hand-drawn mask), the ELPV model reaches AUC 0.64
+(logistic) and 0.68 (percentile) and flags about half of the healthy cells. Calibrating with
+healthy cells of the same source (each half of the modules scored by a calibration from the
+other half) gives AUC 0.69 / 0.72 at 18--20\,\% false alarms. The spread is large: 0.81 on CFVS
+(mostly mono), 0.47--0.56 on ARTS, whose poly cells have 5--6 busbars and dark grain that
+the detector takes for cracks. Small cracks are often missed (56\,\% of the smaller two thirds
+found vs 89\,\% of the largest third). The detector is built for ELPV-like cells with 2--4
+busbars and an even surface.
+
 \section{Discussion and limitations}
-A fully classical, interpretable pipeline reaches AUC 0.80 on held-out cells; deep CNNs report
-about 88\,\% accuracy on ELPV~\cite{deitsch}, so the gap is moderate given that we use no learned
-features. Main error sources: grain boundaries in poly cells, inactive regions detected only by
+A fully classical, interpretable pipeline reaches AUC 0.80 on held-out cells, and 0.85 with a
+logistic combination of six of its measurements; deep CNNs report about 88\,\% accuracy on
+ELPV~\cite{deitsch}, so the gap is moderate given that we use no learned features.
+The main limitation is transfer: on cells from other cameras and labs the AUC falls to about
+0.7 even after calibration (Sec.~\ref{sec:ext}). Main error sources: grain boundaries in poly cells, inactive regions detected only by
 their boundary, and cell-level labels that cannot tell us whether a detected crack is the one the
 expert saw (no pixel-level validation is possible). Thresholds and $\sigma$ were tuned on TRAIN,
 and E6 shows the result is stable around them.
@@ -315,6 +397,11 @@ Every parameter was tuned on TRAIN only, and all numbers come from
 inspection of the intermediate images revealed that the first busbar masks were too narrow
 (residual lines) and were widened; an empty-cluster crash was fixed; and the initial
 cubic-spline default was found to be the worst interpolant and was replaced.
+The extensions of Sec.~\ref{sec:ext} were also drafted with the assistant; every number there
+is printed by a script in \texttt{code/} (\texttt{build\_model.py --evaluate},
+\texttt{calibration\_check.py}, \texttt{module\_check.py}, \texttt{benchmark\_check.py}), and
+\texttt{test\_package.py} / \texttt{test\_module.py} (32 tests) check the package, calibration
+and module mode, including synthetic modules with known grids.
 Reproducibility was checked by two complete runs of \texttt{run\_all.py}: \texttt{summary.json}
 and all result tables were identical apart from wall-clock timings.
 \textbf{Limitations and risks.} AI-written code may contain subtle errors that still produce
@@ -340,6 +427,9 @@ cells in electroluminescence images,'' \emph{Solar Energy} 185:455--468, 2019.
 10:177--183, 1967.
 \bibitem{canny} J.~Canny, ``A computational approach to edge detection,'' \emph{IEEE TPAMI}
 8(6):679--698, 1986.
+\bibitem{pratt} L.~Pratt, J.~Mattheus, R.~Klein, ``A benchmark dataset for defect detection
+and classification in electroluminescence images of PV modules using semantic segmentation,''
+\emph{Systems and Soft Computing} 5:200048, 2023.
 \bibitem{dbscan} M.~Ester, H.-P.~Kriegel, J.~Sander, X.~Xu, ``A density-based algorithm for
 discovering clusters in large spatial databases with noise,'' \emph{KDD}, 1996.
 \end{thebibliography}
