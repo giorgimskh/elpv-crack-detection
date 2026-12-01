@@ -23,6 +23,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
 
+[project.urls]
+Homepage = "https://github.com/giorgimskh/elpv-crack-detection"
+Report = "https://github.com/giorgimskh/elpv-crack-detection/blob/main/report/report.pdf"
+Issues = "https://github.com/giorgimskh/elpv-crack-detection/issues"
+
 [project.optional-dependencies]
 plot = ["matplotlib>=3.7"]
 research = ["matplotlib>=3.7", "elpv-dataset>=1.0"]

@@ -4,7 +4,7 @@
 
 Finds cracks in solar-cell electroluminescence (EL) images with **classical numerical methods only** (no deep learning) and flags defective cells. Evaluated on the public [ELPV dataset](https://github.com/zae-bayern/elpv-dataset) (2,624 cells).
 
-**Non-commercial use only:** the bundled model is derived from the ELPV dataset (CC BY-NC-SA 4.0); see [License](#license).
+**Non-commercial use only:** the bundled model is derived from the ELPV dataset (CC BY-NC-SA 4.0); see [License](https://github.com/giorgimskh/elpv-crack-detection#license).
 
 **How it works**
 1. **Busbar removal**: the bright horizontal busbars are detected from the row-mean profile and filled by **spline interpolation** (smoothing, cubic or linear).
@@ -14,7 +14,7 @@ Finds cracks in solar-cell electroluminescence (EL) images with **classical nume
 
 **Result on the held-out test half (1,165 cells):** AUC = 0.797 (95% CI 0.77–0.82), accuracy 0.782.
 
-The full write-up (9-page report and slides) is in [`report/report.pdf`](report/report.pdf) and [`presentation/presentation.pdf`](presentation/presentation.pdf). Sections 2–4 describe this percentile rule; Section 5 covers the later extensions (logistic rule, calibration, module mode, cells from other sources).
+The full write-up (9-page report and slides) is in [`report/report.pdf`](https://github.com/giorgimskh/elpv-crack-detection/blob/main/report/report.pdf) and [`presentation/presentation.pdf`](https://github.com/giorgimskh/elpv-crack-detection/blob/main/presentation/presentation.pdf). Sections 2–4 describe this percentile rule; Section 5 covers the later extensions (logistic rule, calibration, module mode, cells from other sources).
 
 **Improved rule (the package default, added after the report).** Six measurements of the same pipeline (dim area, dead area, fine and coarse line response, crack area, candidate pixels) are combined by logistic regression. Everything was chosen and fitted on the TRAIN half only (`code/select_features.py`, `code/build_model.py`); on the same held-out test cells:
 
@@ -292,9 +292,9 @@ Key expected numbers (held-out test half, 1,165 cells):
 
 ## License
 
-**elpv-crack is for non-commercial use.** The detector needs a model to run, and the only model available is derived from the ELPV dataset (CC BY-NC-SA 4.0). Details are in [`NOTICE`](NOTICE).
+**elpv-crack is for non-commercial use.** The detector needs a model to run, and the only model available is derived from the ELPV dataset (CC BY-NC-SA 4.0). Details are in [`NOTICE`](https://github.com/giorgimskh/elpv-crack-detection/blob/main/NOTICE).
 
-- **Code** (`src/`, `code/`), report and slides: [MIT License](LICENSE).
+- **Code** (`src/`, `code/`), report and slides: [MIT License](https://github.com/giorgimskh/elpv-crack-detection/blob/main/LICENSE).
 - **The bundled model** (`src/elpv_crack/model.json`) holds measurements of healthy ELPV cells, and its decision rules were fitted on ELPV cells and their labels, so it is covered by the dataset license: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (no commercial use; share what you build from it under the same license). **Calibrated models** made by `crack-calibrate` keep the ELPV reference and rules, so the same license applies to them.
 - **ELPV images** (`data/elpv_samples.npz`, and the images in the figures `run_all.py` creates) come from the ELPV dataset by Buerhop-Lutz et al. and Deitsch et al. and stay under CC BY-NC-SA 4.0. The full dataset is installed through the `elpv-dataset` pip package.
 
