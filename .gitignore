@@ -31,3 +31,6 @@ dist/
 
 # outputs of run_all.py (recreate with: cd code && python run_all.py)
 results/
+
+# downloaded benchmark (no license to redistribute; get it with: cd code && python benchmark_data.py)
+data/benchmark_el/

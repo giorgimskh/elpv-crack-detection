@@ -171,6 +171,8 @@ supplementary/       ai_usage_log.md: detailed AI-usage log (referenced in repor
 | `calibration_check.py` | tests calibration with simulated cameras on the TEST half |
 | `synth_module.py` | synthetic module images built from cells (for module mode) |
 | `module_check.py` | tests module mode on synthetic modules of TEST cells |
+| `benchmark_data.py` | downloads a second, independent benchmark of labelled EL cells (not stored in git) |
+| `benchmark_check.py` | tests the detector on those cells, with the ELPV model and calibrated per source |
 | `detect.py` | checks one ELPV cell by index and compares with the expert label (`--method`) |
 | `test_numerics.py` | 16 unit tests of the numerical building blocks on synthetic data with known answers |
 | `test_package.py` | 20 tests of the package: bundled model, scores of the sample cells (both rules), calibration, image input, batch mode, CSV, overlays, command line |
@@ -198,6 +200,8 @@ python test_module.py      # tests of module mode (about 10 s)
 python module_check.py     # module mode on synthetic modules of TEST cells (about 1 min)
 python select_features.py  # how the measurements of the logistic rule were chosen (about 1 min)
 python build_model.py --evaluate   # rebuild the bundled model and compare both rules on TEST (about 1 min)
+python benchmark_data.py   # once: download the second benchmark (about 130 MB)
+python benchmark_check.py  # the detector on cells from four other sources (about 15 s)
 ```
 
 The test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.
@@ -215,6 +219,37 @@ python detect.py --image my_cell.png --type poly   # your own image (resized to 
 ```
 
 It uses the bundled model, so its scores are exactly those of experiment E3.
+
+### Cells from other cameras: `benchmark_check.py`
+
+All the numbers above are on ELPV cells. To see how the detector does on cells from other cameras and labs, `benchmark_check.py` uses the EL benchmark of Pratt et al. (2023): 527 cells from four sources that are not ELPV, with hand-drawn defect masks. A cell counts as defective if its mask marks a crack or an inactive area.
+
+```bash
+python benchmark_data.py    # once: downloads about 130 MB to data/benchmark_el/
+python benchmark_check.py   # about 15 s
+```
+
+The benchmark's repository states no license, so its images are only downloaded for local use and never stored in git.
+
+Each benchmark image shows a cell with parts of its neighbours, so each cell is cut out from the mask first, and only the mask inside the cell counts for its label. Cells with vertical busbars are turned 90 degrees with the same test that `crack-detect --module` uses.
+
+| all 527 cells (99 defective) | AUC | defects found | healthy cells flagged |
+|---|---|---|---|
+| ELPV model, logistic | 0.64 | 72% | 50% |
+| ELPV model, percentile | 0.68 | 88% | 55% |
+| calibrated per source, logistic | 0.69 | 42% | 18% |
+| calibrated per source, percentile | 0.72 | 45% | 20% |
+
+"Calibrated" means `crack-calibrate` with healthy cells of the same source. Each half of the source's modules is scored by a calibration made from the other half, so no cell is scored by a calibration that used it.
+
+What this shows:
+
+- **The ELPV model does not carry over to other cameras.** On these cells it flags half of the healthy cells. Calibrating with healthy cells from the same camera is needed.
+- **Results depend strongly on the cells.** After calibration the AUC is 0.81 on CFVS (mostly mono cells) and up to 0.71 on CSIR. On ARTS it is no better than chance (0.47–0.56): those poly cells have 5–6 busbars and dark grain patterns, which the detector takes for cracks. SDLE has only 18 cells, too few to judge.
+- **Small cracks are often missed.** With the ELPV model, 89% of the largest third of cracks are found, but only about 56% of the smaller two thirds.
+- **The busbar test of module mode misses some single cells.** It needs clear evidence before turning a cell. Turning every cell whose busbars run down would raise the calibrated AUC from 0.72 to 0.75 (percentile rule), tested on these cells.
+
+The detector is built for ELPV-like cells: 2–4 busbars and an even surface. On modern cells with many busbars, or on poly cells with strong grain, treat its results with care, even after calibration.
 
 ### Rebuilding the PDFs
 
@@ -269,3 +304,7 @@ If you use the dataset, please cite:
 
 - C. Buerhop-Lutz et al., "A benchmark for visual identification of defective solar cells in electroluminescence imagery," 35th EU PVSEC, 2018.
 - S. Deitsch et al., "Automatic classification of defective photovoltaic module cells in electroluminescence images," Solar Energy 185:455–468, 2019.
+
+The benchmark used by `benchmark_check.py` (downloaded separately, not part of this project):
+
+- L. Pratt, J. Mattheus, R. Klein, "A benchmark dataset for defect detection and classification in electroluminescence images of PV modules using semantic segmentation," Systems and Soft Computing 5:200048, 2023.
