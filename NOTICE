@@ -1,0 +1,30 @@
+elpv-crack: crack detection in solar-cell electroluminescence images
+
+This package is for NON-COMMERCIAL use.
+
+The source code is under the MIT License (see LICENSE). The package also
+contains material derived from the ELPV dataset, which is licensed under
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+(CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/):
+
+  - src/elpv_crack/model.json: the bundled model. It holds measurements of
+    healthy ELPV cells, and its decision rules (weights and thresholds) were
+    fitted on ELPV cells and their labels.
+  - every model file written by crack-calibrate, because it keeps the ELPV
+    reference measurements and decision rules of the model it starts from.
+  - data/elpv_samples.npz (in the source repository only): 12 ELPV images.
+
+Because the detector cannot run without a model, using elpv-crack with the
+bundled model, or with a calibrated model made from it, is subject to the
+NonCommercial and ShareAlike terms: no commercial use, and anything you
+share that is built from this material must be shared under the same
+license. For commercial use, you would need permission from the dataset's
+rights holders, or a model built entirely from your own images.
+
+ELPV dataset: https://github.com/zae-bayern/elpv-dataset
+  C. Buerhop-Lutz et al., "A benchmark for visual identification of
+  defective solar cells in electroluminescence imagery," 35th EU PVSEC, 2018.
+  S. Deitsch et al., "Automatic classification of defective photovoltaic
+  module cells in electroluminescence images," Solar Energy 185:455-468, 2019.
+
+This notice is not legal advice.

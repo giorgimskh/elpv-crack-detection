@@ -25,7 +25,7 @@ from dataclasses import replace
 import numpy as np
 from joblib import Parallel, delayed
 
-from . import __version__
+from . import __version__, LICENSE_NOTE
 from .batch import find_images, IMAGE_SUFFIXES
 from .detector import analyse, read_image
 from .scoring import Model
@@ -92,7 +92,7 @@ def parse_args(argv=None):
                     help="start from this model (e.g. one calibrated for the other cell type)")
     ap.add_argument("--recursive", action="store_true", help="also look for images in subfolders")
     ap.add_argument("--jobs", type=int, default=-1, metavar="N", help="parallel workers")
-    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}\n{LICENSE_NOTE}")
     return ap.parse_args(argv)
 
 
@@ -133,6 +133,8 @@ def main(argv=None):
     if len(feats) < GOOD_CELLS:
         print(f"Note: {len(feats)} cells is few; {GOOD_CELLS} or more give steadier percentiles.")
     print(f"Use it with: crack-detect IMAGES --type {args.type} --model {args.out}")
+    print("Note: the calibrated file still contains the ELPV-derived model, so it is for")
+    print("non-commercial use only (CC BY-NC-SA 4.0; see the NOTICE file).")
     return 0
 
 

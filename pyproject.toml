@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "elpv-crack"
 version = "0.1.0"
-description = "Crack detection in solar-cell electroluminescence images with classical numerical methods (spline busbar fill, LoG, DBSCAN)"
+description = "Crack detection in solar-cell electroluminescence images with classical numerical methods (spline busbar fill, LoG, DBSCAN); non-commercial use"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "MIT AND CC-BY-NC-SA-4.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",

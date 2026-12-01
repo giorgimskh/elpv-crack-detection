@@ -4,6 +4,8 @@
 
 Finds cracks in solar-cell electroluminescence (EL) images with **classical numerical methods only** (no deep learning) and flags defective cells. Evaluated on the public [ELPV dataset](https://github.com/zae-bayern/elpv-dataset) (2,624 cells).
 
+**Non-commercial use only:** the bundled model is derived from the ELPV dataset (CC BY-NC-SA 4.0); see [License](#license).
+
 **How it works**
 1. **Busbar removal**: the bright horizontal busbars are detected from the row-mean profile and filled by **spline interpolation** (smoothing, cubic or linear).
 2. **Crack-line detection**: a **Laplacian of Gaussian** with a 5-point finite-difference stencil, then a threshold.
@@ -83,7 +85,8 @@ So calibration changes little when the camera is similar, and corrects a badly s
 ## Folder structure
 
 ```
-README.md, LICENSE   this file, license
+README.md, LICENSE   this file, license (MIT, for the code)
+NOTICE               non-commercial terms of the ELPV-derived model and data
 .github/workflows/   automatic tests on GitHub (tests.yml)
 pyproject.toml       package definition (pip install .) and the crack-detect command
 requirements.txt     pinned Python packages for reproducing the report
@@ -210,9 +213,13 @@ Key expected numbers (held-out test half, 1,165 cells):
 
 ## License
 
+**elpv-crack is for non-commercial use.** The detector needs a model to run, and the only model available is derived from the ELPV dataset (CC BY-NC-SA 4.0). Details are in [`NOTICE`](NOTICE).
+
 - **Code** (`src/`, `code/`), report and slides: [MIT License](LICENSE).
-- **The bundled model** (`src/elpv_crack/model.json`) contains feature values computed from ELPV images, so it is derived from the dataset; treat it as covered by the dataset license below (non-commercial use). Commercial use would need a model built from your own healthy cells (`Model` in `scoring.py` can hold one; a command for it is not written yet).
-- **ELPV images** (`data/elpv_samples.npz`, and the images in the figures `run_all.py` creates) come from the ELPV dataset by Buerhop-Lutz et al. and Deitsch et al. and stay under its own license, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The full dataset is installed through the `elpv-dataset` pip package.
+- **The bundled model** (`src/elpv_crack/model.json`) holds measurements of healthy ELPV cells, and its decision rules were fitted on ELPV cells and their labels, so it is covered by the dataset license: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (no commercial use; share what you build from it under the same license). **Calibrated models** made by `crack-calibrate` keep the ELPV reference and rules, so the same license applies to them.
+- **ELPV images** (`data/elpv_samples.npz`, and the images in the figures `run_all.py` creates) come from the ELPV dataset by Buerhop-Lutz et al. and Deitsch et al. and stay under CC BY-NC-SA 4.0. The full dataset is installed through the `elpv-dataset` pip package.
+
+Commercial use would need permission from the dataset's rights holders, or a model built entirely from your own images. This is not legal advice.
 
 If you use the dataset, please cite:
 

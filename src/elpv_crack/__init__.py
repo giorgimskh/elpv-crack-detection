@@ -11,6 +11,8 @@ numerical methods: spline busbar filling, Laplacian of Gaussian, DBSCAN.
     write_csv(rows, "report.csv")
 """
 __version__ = "0.1.0"
+LICENSE_NOTE = ("Non-commercial use only: code MIT, bundled model derived from the ELPV dataset "
+                "(CC BY-NC-SA 4.0). See the NOTICE file.")
 
 from .detector import Detector, Result, read_image, to_cell_image  # noqa: E402
 from .scoring import Model  # noqa: E402

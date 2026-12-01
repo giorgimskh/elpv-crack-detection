@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, LICENSE_NOTE
 from .batch import IMAGE_SUFFIXES, find_images
 from .detector import Detector
 from .scoring import Model
@@ -110,7 +110,7 @@ def parse_args(argv=None):
     ap.add_argument("--method", choices=["logistic", "percentile"],
                     help="decision rule: logistic (default, more accurate) or percentile "
                          "(the simpler rule of the report)")
-    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}\n{LICENSE_NOTE}")
     return ap.parse_args(argv)
 
 

@@ -20,5 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The ELPV images in data/ and in results/figures/ are not covered by this
-license; they remain under CC BY-NC-SA 4.0 (see README.md).
+The ELPV images in data/ and in results/figures/, the bundled model
+src/elpv_crack/model.json and model files made from it by crack-calibrate are
+not covered by this license: they are derived from the ELPV dataset and remain
+under CC BY-NC-SA 4.0 (non-commercial; see NOTICE).
