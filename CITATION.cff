@@ -4,7 +4,7 @@ title: "elpv-crack: crack detection in solar-cell electroluminescence images wit
 type: software
 authors:
   - alias: giorgimskh
-version: 0.1.0
+version: 0.1.1
 date-released: 2026-12-02
 license: MIT
 repository-code: "https://github.com/giorgimskh/elpv-crack-detection"

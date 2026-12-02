@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/elpv-crack)](https://pypi.org/project/elpv-crack/)
 [![License: non-commercial](https://img.shields.io/badge/license-MIT%20%2B%20CC%20BY--NC--SA%204.0-blue)](https://github.com/giorgimskh/elpv-crack-detection#license)
 
-![Four EL cells and what crack-detect finds in them: cracks in red, dark areas in orange, a red frame for DEFECTIVE and a green frame for OK](docs/images/examples.png)
+![Four EL cells and what crack-detect finds in them: cracks in red, dark areas in orange, a red frame for DEFECTIVE and a green frame for OK](https://raw.githubusercontent.com/giorgimskh/elpv-crack-detection/main/docs/images/examples.png)
 
 - Checks single cells, whole folders, or **whole modules** cell by cell.
 - Shows **why**: every step explained, plus pictures with the cracks marked.

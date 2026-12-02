@@ -14,7 +14,7 @@ numerical methods: spline busbar filling, Laplacian of Gaussian, DBSCAN.
     m = check_module("module.png", "mono")       # a whole module, cell by cell
     m.grid, m.defective_labels()
 """
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 LICENSE_NOTE = ("Non-commercial use only: code MIT, bundled model derived from the ELPV dataset "
                 "(CC BY-NC-SA 4.0). See the NOTICE file.")
 
