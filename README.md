@@ -204,7 +204,7 @@ python benchmark_data.py   # once: download the second benchmark (about 130 MB)
 python benchmark_check.py  # the detector on cells from four other sources (about 15 s)
 ```
 
-The test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows and macOS, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib.
+The test files also run automatically on GitHub for every push and pull request (`.github/workflows/tests.yml`): Python 3.10, 3.12 and 3.14 on Linux, 3.14 on Windows, and once with the oldest package versions `pyproject.toml` allows; always from a normal `pip install .` without matplotlib. The same tests on macOS (`.github/workflows/macos.yml`) are started by hand, because GitHub often has no free macOS runner.
 
 Every script explains itself with `--help`. Optional: `python data.py` prints dataset statistics and writes `data/elpv_samples.npz`.
 
