@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and cite the ELPV dataset."
+title: "elpv-crack: crack detection in solar-cell electroluminescence images with classical numerical methods"
+type: software
+authors:
+  - alias: giorgimskh
+version: 0.1.0
+date-released: 2026-12-02
+license: MIT
+repository-code: "https://github.com/giorgimskh/elpv-crack-detection"
+url: "https://pypi.org/project/elpv-crack/"
+keywords:
+  - photovoltaics
+  - solar cells
+  - electroluminescence
+  - crack detection
+  - image processing
+  - numerical methods
+references:
+  - type: conference-paper
+    title: "A benchmark for visual identification of defective solar cells in electroluminescence imagery"
+    authors:
+      - family-names: Buerhop-Lutz
+        given-names: Claudia
+      - name: "et al."
+    conference:
+      name: "35th European PV Solar Energy Conference and Exhibition (EU PVSEC)"
+    year: 2018
+  - type: article
+    title: "Automatic classification of defective photovoltaic module cells in electroluminescence images"
+    authors:
+      - family-names: Deitsch
+        given-names: Sergiu
+      - name: "et al."
+    journal: "Solar Energy"
+    volume: 185
+    start: 455
+    end: 468
+    year: 2019

@@ -17,14 +17,30 @@ dependencies = [
     "scikit-image>=0.22",
     "joblib>=1.3",
 ]
-keywords = ["solar", "photovoltaics", "electroluminescence", "crack detection", "image processing"]
+keywords = ["solar", "solar cells", "photovoltaics", "PV", "electroluminescence", "EL imaging",
+            "crack detection", "defect detection", "image processing", "computer vision",
+            "numerical methods", "ELPV"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Manufacturing",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Scientific/Engineering :: Physics",
 ]
 
 [project.urls]
 Homepage = "https://github.com/giorgimskh/elpv-crack-detection"
+Documentation = "https://github.com/giorgimskh/elpv-crack-detection/blob/main/docs/usage.md"
 Report = "https://github.com/giorgimskh/elpv-crack-detection/blob/main/report/report.pdf"
 Issues = "https://github.com/giorgimskh/elpv-crack-detection/issues"
 
