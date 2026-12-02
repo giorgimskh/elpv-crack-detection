@@ -125,7 +125,7 @@ So calibration changes little when the camera is similar, and corrects a badly s
 ```
 README.md, LICENSE   this file, license (MIT, for the code)
 NOTICE               non-commercial terms of the ELPV-derived model and data
-.github/workflows/   automatic tests on GitHub (tests.yml)
+.github/workflows/   automatic tests on GitHub (tests.yml; macos.yml by hand)
 pyproject.toml       package definition (pip install .) and the crack-detect command
 requirements.txt     pinned Python packages for reproducing the report
 src/elpv_crack/      the installable package: the method itself (see table below)

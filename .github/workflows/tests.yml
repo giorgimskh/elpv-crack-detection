@@ -2,6 +2,8 @@
 # The package is installed normally (not editable), so this also checks that
 # the bundled model file is part of the package. matplotlib is not installed:
 # the crack-detect command must work without it.
+# macOS runs separately (macos.yml, started by hand): GitHub often has no free
+# macOS runner, and a job that never starts would fail this workflow.
 name: tests
 
 on:
@@ -25,8 +27,6 @@ jobs:
         oldest: [false]
         include:
           - os: windows-latest
-            python: "3.14"
-          - os: macos-latest
             python: "3.14"
           # the oldest versions pyproject.toml allows (numpy 1.26, scipy 1.11, ...)
           - os: ubuntu-latest

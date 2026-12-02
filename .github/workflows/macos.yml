@@ -1,0 +1,69 @@
+# The package is installed normally (not editable), so this also checks that
+# the bundled model file is part of the package. matplotlib is not installed:
+# the crack-detect command must work without it.
+# The same tests on macOS, started by hand (Actions > tests-macos > Run workflow),
+# kept apart from tests.yml because GitHub often has no free macOS runner.
+name: tests-macos
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}${{ matrix.oldest && ', oldest packages' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        python: ["3.14"]
+        oldest: [false]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package
+        if: ${{ !matrix.oldest }}
+        run: python -m pip install .
+
+      - name: Install the package with the oldest allowed dependencies
+        if: ${{ matrix.oldest }}
+        run: |
+          python -m pip install uv
+          uv pip install --system --resolution lowest-direct .
+
+      - name: Numerical tests
+        working-directory: code
+        run: python test_numerics.py
+
+      - name: Package and command-line tests
+        working-directory: code
+        run: python test_package.py
+
+      - name: Module tests
+        working-directory: code
+        run: python test_module.py
+
+      - name: Command works from the installed package
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          crack-detect --version
+          python - <<'PY'
+          import os, numpy as np
+          from skimage import io
+          z = np.load(os.path.join(os.environ["GITHUB_WORKSPACE"], "data", "elpv_samples.npz"))
+          io.imsave("cell.png", z["images"][0])
+          open("type.txt", "w").write(str(z["types"][0]))
+          PY
+          crack-detect cell.png --type "$(cat type.txt)"
+          crack-detect cell.png --type "$(cat type.txt)" --figure stages.png && exit 1 || echo "no matplotlib: --figure fails cleanly, as expected"
